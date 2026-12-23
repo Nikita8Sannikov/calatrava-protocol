@@ -69,6 +69,7 @@ async function main() {
   mkdirSync('data', { recursive: true });
   try { mkdirSync(lock); } catch { throw new Error('Agent already running or stale data/lock. Verify no other process is running before removing the empty lock directory.'); }
   try {
+    if (existsSync('data/multi-portfolio.json')) throw new Error('Portfolio migrated to multi-demo. Use src/multi-demo.ts; do not delete the multi state.');
     let s: State;
     if (existsSync(file)) {
       s = JSON.parse(readFileSync(file, 'utf8')) as State;

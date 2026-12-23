@@ -41,13 +41,14 @@ async function request<T>(method: 'GET' | 'POST', path: string, params: Params, 
 const market = { category: 'spot', symbol: config.symbol };
 
 export type Market = { price: number; bid: number; ask: number; candles: number[][] };
-export async function getMarket(): Promise<Market> {
+export async function getMarket(symbol: string = config.symbol): Promise<Market> {
+  const market = { category: 'spot', symbol };
   const [ticker, kline] = await Promise.all([
     request<{ list: { lastPrice: string; bid1Price: string; ask1Price: string }[] }>('GET', '/v5/market/tickers', market),
     request<{ list: string[][] }>('GET', '/v5/market/kline', { ...market, interval: '15', limit: 33 }),
   ]);
   const t = ticker.list[0];
-  if (!t) throw new Error('No BTC ticker');
+  if (!t) throw new Error(`No ${symbol} ticker`);
   const price = Number(t.lastPrice), bid = Number(t.bid1Price), ask = Number(t.ask1Price);
   const candles = kline.list.filter(c => Number(c[0]) + 900_000 <= Date.now())
     .reverse().map(c => c.slice(0, 6).map(Number));
@@ -57,8 +58,8 @@ export async function getMarket(): Promise<Market> {
   return { price, bid, ask, candles };
 }
 
-export async function getBalance() {
-  return request<{ list: { coin: { coin: string; walletBalance: string }[] }[] }>('GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED', coin: 'USDT,BTC' }, true);
+export async function getBalance(coins = 'USDT,BTC') {
+  return request<{ list: { coin: { coin: string; walletBalance: string; locked?: string; spotBorrow?: string }[] }[] }>('GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED', coin: coins }, true);
 }
 
 export async function getRules(symbol: string = config.symbol) {
@@ -70,21 +71,21 @@ export async function getRules(symbol: string = config.symbol) {
   return rules;
 }
 
-export async function placeOrder(side: 'BUY' | 'SELL', qty: string, link: string) {
+export async function placeOrder(side: 'BUY' | 'SELL', qty: string, link: string, symbol: string = config.symbol) {
   return request<{ orderId: string; orderLinkId: string }>('POST', '/v5/order/create', {
-    ...market, side: side === 'BUY' ? 'Buy' : 'Sell', orderType: 'Market',
+    ...market, symbol, side: side === 'BUY' ? 'Buy' : 'Sell', orderType: 'Market',
     qty, marketUnit: side === 'BUY' ? 'quoteCoin' : 'baseCoin',
     isLeverage: 0, orderLinkId: link,
   }, true);
 }
 
 export type Order = {
-  orderLinkId: string; side: string; orderStatus: string;
+  orderLinkId: string; side: string; orderStatus: string; symbol?: string;
   cumExecQty: string; cumExecValue: string;
   cumFeeDetail?: Record<string, string>;
 };
-export async function getOrder(link: string): Promise<Order | undefined> {
-  const params = { ...market, orderLinkId: link };
+export async function getOrder(link: string, symbol: string = config.symbol): Promise<Order | undefined> {
+  const params = { ...market, symbol, orderLinkId: link };
   const recent = await request<{ list: Order[] }>('GET', '/v5/order/realtime', params, true);
   if (recent.list[0]) return recent.list[0];
   const history = await request<{ list: Order[] }>('GET', '/v5/order/history', params, true);

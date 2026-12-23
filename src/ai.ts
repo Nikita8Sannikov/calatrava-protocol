@@ -97,11 +97,11 @@ export async function decide(market: Market, portfolio: { cash: number; btc: num
 }
 
 export type MultiDecision = Decision & { symbol: string | null };
-export async function decideMulti(markets: Record<string, Market>, portfolio: { cash: number; positions: Record<string, { quantity: number; valueUSDT: number }> }, provider: Provider): Promise<MultiDecision> {
+export async function decideMulti(markets: Record<string, Market>, portfolio: { cash: number; positions: Record<string, { quantity: number; valueUSDT: number }> }, provider: Provider, mode: 'historical' | 'demo' = 'historical'): Promise<MultiDecision> {
   const symbols = Object.keys(markets);
   const schema = { type: 'object', properties: { action: { type: 'string', enum: ['BUY', 'SELL', 'HOLD'] }, symbol: { enum: [...symbols, null] }, reason: { type: 'string' } }, required: ['action', 'symbol', 'reason'], additionalProperties: false };
   const messages: Message[] = [
-    { role: 'system', content: 'You are a spot portfolio agent in a historical simulation. One shared USDT cash balance; positions are quantities and current USDT values. Choose at most one action per step. BUY spends up to 10 USDT of available cash; SELL liquidates the selected tracked position subject to minimum order and rounding; HOLD has symbol null. No leverage or shorts. Aim for risk-adjusted net return after fees. Use only supplied historical data. Do not invent balances or market data. Return only JSON with action BUY/SELL/HOLD, symbol (one supplied symbol for BUY/SELL, null for HOLD), and a short reason in Russian.' },
+    { role: 'system', content: `You are a spot portfolio agent in ${mode === 'historical' ? 'a historical simulation' : 'a live demo-only simulation'}. One shared USDT cash balance; positions are quantities and current USDT values. Choose at most one action per step. BUY spends up to 10 USDT of available cash; SELL liquidates the selected tracked position subject to minimum order and rounding; HOLD has symbol null. No leverage or shorts. Aim for risk-adjusted net return after fees. Use only supplied ${mode === 'historical' ? 'historical' : 'market'} data. Do not invent balances or market data. Return only JSON with action BUY/SELL/HOLD, symbol (one supplied symbol for BUY/SELL, null for HOLD), and a short reason in Russian.` },
     { role: 'user', content: JSON.stringify({ portfolio, candleFields: ['open','high','low','close','volume'], candleIntervalMinutes: 15, markets: Object.fromEntries(Object.entries(markets).map(([symbol, m]) => [symbol, { price: m.price, candles: m.candles.map(c => c.slice(1, 6)) }])) }) },
   ];
   const text = await adapters[provider].complete(messages, schema);
