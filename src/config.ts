@@ -9,7 +9,7 @@ export const config = {
   bybitUrl: 'https://api-demo.bybit.com',
   bybitKey: required('BYBIT_API_KEY'),
   bybitSecret: required('BYBIT_API_SECRET'),
-  groqKey: required('GROQ_API_KEY'),
+  groqKey: process.env.GROQ_API_KEY?.trim() ?? '',
   model: 'openai/gpt-oss-120b',
   symbol: 'BTCUSDT',
   initialCash: 50,

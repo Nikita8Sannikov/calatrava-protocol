@@ -1,51 +1,45 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from './config.js';
 import type { Market } from './bybit.js';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 export type Decision = { action: 'BUY' | 'SELL' | 'HOLD'; reason: string };
-
-async function fetchWithRetry(
-  url: string,
-  options: RequestInit
-): Promise<Response> {
-  const maxRetries = 5;
-
+export type Provider = 'groq' | 'cerebras';
+export function parseProvider(value: string): Provider {
+  if (value !== 'groq' && value !== 'cerebras') throw new Error('Provider must be groq or cerebras');
+  return value;
+}
+export function modelFor(provider: Provider) {
+  return provider === 'groq' ? config.model : 'gpt-oss-120b';
+}
+export function checkProvider(provider: Provider) {
+  const key = provider === 'groq' ? config.groqKey : process.env.CEREBRAS_API_KEY?.trim();
+  if (!key) throw new Error(`Missing ${provider.toUpperCase()}_API_KEY in .env`);
+  return key;
+}
+async function fetchWithRetry(url: string, options: RequestInit, provider: Provider): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, {
-      ...options,
-      signal: AbortSignal.timeout(45_000),
-    });
-
+    const res = await fetch(url, { ...options, signal: AbortSignal.timeout(45_000) });
     if (res.status !== 429) return res;
-
     const body = await res.text();
     const raw = res.headers.get('retry-after');
     const seconds = raw === null ? 60 : Number(raw);
-    const wait = Number.isFinite(seconds) && seconds >= 0
-      ? seconds + 1
-      : 60;
-
-    const dailyLimit = /per day|\b(TPD|RPD)\b/i.test(body);
-
-    if (attempt >= maxRetries || dailyLimit || wait > 120) {
-      throw new Error(`Groq HTTP 429: ${body}`);
-    }
-
-    console.log(
-      `Groq rate limit. Retrying in ${wait}s...`
-    );
-
+    const wait = Number.isFinite(seconds) && seconds >= 0 ? seconds + 1 : 60;
+    const dailyLimit = /per day|\b(TPD|RPD)\b|daily|quota exhausted|insufficient.credit/i.test(body);
+    if (attempt >= 5 || dailyLimit || wait > 120) throw new Error(`${provider} HTTP 429: ${body}`);
+    console.log(`${provider} rate limit. Retrying in ${wait}s...`);
     await sleep(wait * 1000);
   }
 }
 
-export async function decide(market: Market, portfolio: { cash: number; btc: number }): Promise<Decision> {
-  const res = await fetchWithRetry('https://api.groq.com/openai/v1/chat/completions', {
+export async function decide(market: Market, portfolio: { cash: number; btc: number }, provider: Provider = 'groq'): Promise<Decision> {
+  const key = checkProvider(provider);
+  const url = provider === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://api.cerebras.ai/v1/chat/completions';
+  const res = await fetchWithRetry(url, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${config.groqKey}`, 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(45_000), redirect: 'error',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    redirect: 'error',
     body: JSON.stringify({
-      model: config.model,
+      model: modelFor(provider),
       reasoning_effort: 'low',
       max_completion_tokens: 700,
       response_format: { type: 'json_object' },
@@ -54,15 +48,8 @@ export async function decide(market: Market, portfolio: { cash: number; btc: num
         { role: 'user', content: JSON.stringify({ ...market, candleFields: ['timestamp', 'open', 'high', 'low', 'close', 'volume'], portfolio }) },
       ],
     }),
-  });
- if (!res.ok) {
-  const body = await res.text();
-  const retryAfter = res.headers.get('retry-after');
-
-  throw new Error(
-    `Groq HTTP ${res.status}: ${body}. Retry after: ${retryAfter}s`
-  );
-}
+  }, provider);
+  if (!res.ok) throw new Error(`${provider} HTTP ${res.status}: ${await res.text()}`);
   const data = await res.json() as { choices: { message: { content: string | null } }[] };
   const text = data.choices[0]?.message.content;
   if (!text) throw new Error('Empty AI response');
