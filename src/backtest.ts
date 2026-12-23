@@ -25,8 +25,9 @@ function atomicJson(path: string, value: unknown) {
   renameSync(tmp, path);
 }
 function same(a: number, b: number) { return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 1e-8; }
-function validate(m: Manifest) {
-  if (m.version !== 1 || m.symbol !== config.symbol || m.model !== modelFor(parseProvider(m.provider)) || m.initialCash !== config.initialCash || m.maxBuy !== config.maxBuy || m.fee !== fee || m.slippage !== slippage || !Number.isInteger(m.start) || !Number.isInteger(m.end) || m.start % step || m.end % step || m.start >= m.end || m.end > Math.floor(Date.now() / step) * step || m.end - m.start > 90 * 96 * step || !Number.isInteger(m.count) || m.count < 1 || m.count > (m.end - m.start) / step || !Array.isArray(m.candles) || m.candles.length !== (m.end - m.start) / step + 32 || m.candles.some((c, i) => c.length !== 6 || c.some(v => !Number.isFinite(v)) || c[0] !== m.start + (i - 32) * step || c.slice(1, 5).some(v => v <= 0) || c[5] < 0) || ![m.rules?.basePrecision, m.rules?.quotePrecision, m.rules?.minOrderAmt].every(v => Number.isFinite(Number(v)) && Number(v) > 0)) throw new Error('Invalid manifest or changed strategy configuration');
+function validate(m: Manifest, checkModel = true) {
+  parseProvider(m.provider);
+  if (m.version !== 1 || m.symbol !== config.symbol || (typeof m.model !== 'string' || !m.model || (checkModel && m.model !== modelFor(m.provider))) || m.initialCash !== config.initialCash || m.maxBuy !== config.maxBuy || m.fee !== fee || m.slippage !== slippage || !Number.isInteger(m.start) || !Number.isInteger(m.end) || m.start % step || m.end % step || m.start >= m.end || m.end > Math.floor(Date.now() / step) * step || m.end - m.start > 90 * 96 * step || !Number.isInteger(m.count) || m.count < 1 || m.count > (m.end - m.start) / step || !Array.isArray(m.candles) || m.candles.length !== (m.end - m.start) / step + 32 || m.candles.some((c, i) => c.length !== 6 || c.some(v => !Number.isFinite(v)) || c[0] !== m.start + (i - 32) * step || c.slice(1, 5).some(v => v <= 0) || c[5] < 0) || ![m.rules?.basePrecision, m.rules?.quotePrecision, m.rules?.minOrderAmt].every(v => Number.isFinite(Number(v)) && Number(v) > 0)) throw new Error('Invalid manifest or changed strategy configuration');
 }
 async function createManifest(provider: Provider, start: number, end: number, count: number): Promise<Manifest> {
   checkProvider(provider);
@@ -64,6 +65,15 @@ async function run(folder: string, resume: boolean) {
     }
     validate(m);
     if (arg('provider') !== undefined && arg('provider') !== m.provider) throw new Error('Cannot change provider when resuming a run');
+  } else if (arg('compare-from') !== undefined) {
+    const provider = parseProvider(arg('provider') ?? 'groq');
+    const source = resolve(arg('compare-from')!);
+    if (dirname(source) !== resolve('backtests')) throw new Error('Reference must be a run directly inside backtests/');
+    const reference = JSON.parse(readFileSync(`${source}/manifest.json`, 'utf8')) as Manifest;
+    validate(reference, false);
+    checkProvider(provider);
+    m = { ...reference, provider, model: modelFor(provider) };
+    validate(m);
   } else {
     const provider = parseProvider(arg('provider') ?? 'groq');
     const days = integerArg('days', 1, 90), count = integerArg('steps', days * 96, days * 96);
@@ -120,7 +130,8 @@ async function run(folder: string, resume: boolean) {
 }
 async function main() {
   const resume = arg('resume');
-  if (resume !== undefined && (!resume || ['days', 'steps', 'end'].some(k => arg(k) !== undefined))) throw new Error('Use --resume=backtests/<run> without --days, --steps or --end');
+  if (resume !== undefined && (!resume || ['days', 'steps', 'end', 'compare-from'].some(k => arg(k) !== undefined))) throw new Error('Use --resume=backtests/<run> without --days, --steps or --end');
+  if (arg('compare-from') !== undefined && (!arg('compare-from') || ['days', 'steps', 'end'].some(k => arg(k) !== undefined))) throw new Error('Use --compare-from=backtests/<run> with --provider, without --days, --steps or --end');
   const root = resolve('backtests');
   const folder = resume !== undefined ? resolve(resume) : `${root}/${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
   if (dirname(folder) !== root || (resume !== undefined && !existsSync(folder))) throw new Error('Resume must point to an existing run directly inside backtests/');
