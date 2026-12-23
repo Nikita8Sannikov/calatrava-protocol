@@ -61,10 +61,10 @@ export async function getBalance() {
   return request<{ list: { coin: { coin: string; walletBalance: string }[] }[] }>('GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED', coin: 'USDT,BTC' }, true);
 }
 
-export async function getRules() {
-  const data = await request<{ list: { status: string; lotSizeFilter: { basePrecision: string; quotePrecision: string; minOrderAmt: string } }[] }>('GET', '/v5/market/instruments-info', market);
+export async function getRules(symbol: string = config.symbol) {
+  const data = await request<{ list: { status: string; lotSizeFilter: { basePrecision: string; quotePrecision: string; minOrderAmt: string } }[] }>('GET', '/v5/market/instruments-info', { ...market, symbol });
   const item = data.list[0];
-  if (!item || item.status !== 'Trading') throw new Error('BTCUSDT is not trading');
+  if (!item || item.status !== 'Trading') throw new Error(`${symbol} is not trading`);
   const rules = item.lotSizeFilter;
   if (![rules.basePrecision, rules.quotePrecision, rules.minOrderAmt].every(v => Number.isFinite(Number(v)) && Number(v) > 0)) throw new Error('Invalid instrument rules');
   return rules;
@@ -92,14 +92,14 @@ export async function getOrder(link: string): Promise<Order | undefined> {
 }
 
 // Public market data only; no account credentials or order endpoints.
-export async function getHistoricalCandles(start: number, end: number): Promise<number[][]> {
+export async function getHistoricalCandles(start: number, end: number, symbol: string = config.symbol): Promise<number[][]> {
   const step = 900_000;
   if (start % step || end % step || start >= end) throw new Error('Invalid history range');
   const candles: number[][] = [];
   for (let from = start; from < end; from += step * 1000) {
     const until = Math.min(end, from + step * 1000);
     const data = await request<{ list: string[][] }>('GET', '/v5/market/kline', {
-      ...market, interval: '15', start: from, end: until - 1, limit: 1000,
+      ...market, symbol, interval: '15', start: from, end: until - 1, limit: 1000,
     });
     candles.push(...data.list.map(c => c.slice(0, 6).map(Number)));
   }

@@ -4,11 +4,12 @@ import type { Market } from './bybit.js';
 
 export type Decision = { action: 'BUY' | 'SELL' | 'HOLD'; reason: string };
 export type Provider = 'groq' | 'cerebras' | 'ollama';
+type Schema = Record<string, unknown>;
 type Message = { role: 'system' | 'user'; content: string };
 type Adapter = {
   model: () => string;
   check: () => string;
-  complete: (messages: Message[]) => Promise<string>;
+  complete: (messages: Message[], schema?: Schema) => Promise<string>;
 };
 
 function apiKey(name: string): string {
@@ -61,13 +62,13 @@ const adapters: Record<Provider, Adapter> = {
   cerebras: hosted('cerebras', 'https://api.cerebras.ai/v1/chat/completions', 'CEREBRAS_API_KEY', () => 'gpt-oss-120b'),
   ollama: {
     model: ollamaModel, check: ollamaModel,
-    async complete(messages) {
+    async complete(messages, schema) {
       const res = await fetch('http://127.0.0.1:11434/api/chat', {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(180_000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: ollamaModel(), messages, stream: false, think: false,
-          format: { type: 'object', properties: { action: { type: 'string', enum: ['BUY', 'SELL', 'HOLD'] }, reason: { type: 'string' } }, required: ['action', 'reason'], additionalProperties: false },
-          options: { num_predict: 700, num_ctx: 4096 } }),
+          format: schema ?? { type: 'object', properties: { action: { type: 'string', enum: ['BUY', 'SELL', 'HOLD'] }, reason: { type: 'string' } }, required: ['action', 'reason'], additionalProperties: false },
+          options: { num_predict: 700, num_ctx: schema ? 8192 : 4096 } }),
       });
       if (!res.ok) throw new Error(`ollama HTTP ${res.status}: ${await res.text()}`);
       const data = await res.json() as { message?: { content?: string } };
@@ -93,4 +94,18 @@ export async function decide(market: Market, portfolio: { cash: number; btc: num
   const value = JSON.parse(text) as Partial<Decision>;
   if (!value || !['BUY', 'SELL', 'HOLD'].includes(value.action ?? '') || typeof value.reason !== 'string') throw new Error('Invalid AI decision');
   return { action: value.action!, reason: value.reason.slice(0, 500) };
+}
+
+export type MultiDecision = Decision & { symbol: string | null };
+export async function decideMulti(markets: Record<string, Market>, portfolio: { cash: number; positions: Record<string, { quantity: number; valueUSDT: number }> }, provider: Provider): Promise<MultiDecision> {
+  const symbols = Object.keys(markets);
+  const schema = { type: 'object', properties: { action: { type: 'string', enum: ['BUY', 'SELL', 'HOLD'] }, symbol: { enum: [...symbols, null] }, reason: { type: 'string' } }, required: ['action', 'symbol', 'reason'], additionalProperties: false };
+  const messages: Message[] = [
+    { role: 'system', content: 'You are a spot portfolio agent in a historical simulation. One shared USDT cash balance; positions are quantities and current USDT values. Choose at most one action per step. BUY spends up to 10 USDT of available cash; SELL liquidates the selected tracked position subject to minimum order and rounding; HOLD has symbol null. No leverage or shorts. Aim for risk-adjusted net return after fees. Use only supplied historical data. Do not invent balances or market data. Return only JSON with action BUY/SELL/HOLD, symbol (one supplied symbol for BUY/SELL, null for HOLD), and a short reason in Russian.' },
+    { role: 'user', content: JSON.stringify({ portfolio, candleFields: ['open','high','low','close','volume'], candleIntervalMinutes: 15, markets: Object.fromEntries(Object.entries(markets).map(([symbol, m]) => [symbol, { price: m.price, candles: m.candles.map(c => c.slice(1, 6)) }])) }) },
+  ];
+  const text = await adapters[provider].complete(messages, schema);
+  const value = JSON.parse(text) as Partial<MultiDecision> | null;
+  if (!value || !['BUY', 'SELL', 'HOLD'].includes(value.action ?? '') || typeof value.reason !== 'string' || (value.action === 'HOLD' ? value.symbol !== null : typeof value.symbol !== 'string' || !symbols.includes(value.symbol))) throw new Error('Invalid multi-asset AI decision');
+  return { action: value.action!, symbol: value.symbol!, reason: value.reason.slice(0, 500) };
 }
