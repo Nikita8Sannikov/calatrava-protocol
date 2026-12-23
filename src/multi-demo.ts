@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from './config.js';
 import { decideMulti, checkProvider, parseProvider, modelFor } from './ai.js';
 import { readDemoMemory, tradeMemory } from './trade-memory.js';
+import { riskView, buyCap } from './risk.js';
 import { getBalance, getMarket, getRules, placeOrder, getOrder, BybitError } from './bybit.js';
 
 const symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] as const;
@@ -70,6 +71,7 @@ async function main() {
   const provider=parseProvider(process.argv.find(v=>v.startsWith('--provider='))?.slice(11) ?? 'ollama');
   const checking=process.argv.includes('--check'), once=process.argv.includes('--once');
   const memory=process.argv.includes('--memory');
+  const risk=process.argv.includes('--risk');
   const analytics=process.argv.includes('--analytics')?'indicators-v1':'raw';
   if (!checking && !once && !process.argv.includes('--trade')) throw new Error('Use --check, --once (one demo iteration), or --trade (continuous demo).');
   checkProvider(provider);
@@ -81,7 +83,7 @@ async function main() {
     if (!checking && s.pending) s=await reconcile(s);
     await verifyBalance(s);
     const rules=Object.fromEntries(await Promise.all(symbols.map(async k=>[k,await getRules(k)] as const))) as Record<Symbol,Awaited<ReturnType<typeof getRules>>>;
-    console.log(`Bybit DEMO multi: ${provider}/${modelFor(provider)} [${analytics}${memory?'+memory-v1':''}]`);
+    console.log(`Bybit DEMO multi: ${provider}/${modelFor(provider)} [${analytics}${memory?'+memory-v1':''}${risk?'+risk-v1':''}]`);
     if (!checking && !existsSync(file)) { save(s); log({type:'migration',cash:s.cash,positions:s.positions,startedAt:s.startedAt}); }
     do {
       if (!checking && (stop.signal.aborted || Date.now()-s.startedAt>=config.durationMs)) break;
@@ -89,15 +91,18 @@ async function main() {
       const markets=Object.fromEntries(await Promise.all(symbols.map(async k=>[k,await getMarket(k)] as const))) as Record<Symbol,Awaited<ReturnType<typeof getMarket>>>;
       const equity=s.cash+symbols.reduce((sum,k)=>sum+s.positions[k]*markets[k].price,0);
       const portfolio={cash:s.cash,positions:record(k=>({quantity:s.positions[k],valueUSDT:s.positions[k]*markets[k].price}))};
-      const report={type:'portfolio',...portfolio,equity,pnlPct:(equity/config.initialCash-1)*100,btcBuyAndHold:config.initialCash*markets.BTCUSDT.price/s.startPrice};
+      const riskSnapshot=risk?riskView(portfolio,config.maxBuy):undefined;
+      const report={type:'portfolio',...portfolio,...(riskSnapshot?{risk:riskSnapshot}:{}),equity,pnlPct:(equity/config.initialCash-1)*100,btcBuyAndHold:config.initialCash*markets.BTCUSDT.price/s.startPrice};
       if(checking)console.log(report);else log(report);
-      const d=await decideMulti(markets,portfolio,provider,'demo',analytics,memory?tradeMemory(readDemoMemory('data/multi-events.jsonl'),markets):undefined);
+      const d=await decideMulti(markets,portfolio,provider,'demo',analytics,memory?tradeMemory(readDemoMemory('data/multi-events.jsonl'),markets):undefined,riskSnapshot);
       if(checking){console.log(d);console.log('Check only. No orders submitted, no migration saved.');return;}
-      log({type:'decision',analytics,...d});
+      log({type:'decision',analytics,risk:risk?'risk-v1':'off',...d});
       if(d.action!=='HOLD' && d.symbol && !stop.signal.aborted && Date.now()-s.startedAt<config.durationMs){
         const k=d.symbol as Symbol;
         if(!symbols.includes(k))throw new Error('Invalid symbol');
-        const r=rules[k], qty=d.action==='BUY'?floorTo(Math.min(config.maxBuy,s.cash*0.99),r.quotePrecision):floorTo(s.positions[k]*0.999,r.basePrecision);
+        const r=rules[k], original=Math.min(config.maxBuy,s.cash*0.99), cap=riskSnapshot?buyCap(riskSnapshot,k):original;
+        const qty=d.action==='BUY'?floorTo(cap,r.quotePrecision):floorTo(s.positions[k]*0.999,r.basePrecision);
+        if(d.action==='BUY' && risk && cap<original-1e-8)log({type:'risk_limit',symbol:k,original,allowed:cap});
         const notional=d.action==='BUY'?Number(qty):Number(qty)*markets[k].bid;
         if(Number(qty)>0 && notional>=Number(r.minOrderAmt)){
           await verifyBalance(s);
