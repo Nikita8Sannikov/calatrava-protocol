@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirS
 import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from './config.js';
 import { decide } from './ai.js';
-import { getBalance, getMarket, getRules, placeOrder, getOrder } from './bybit.js';
+import { getBalance, getMarket, getRules, placeOrder, getOrder, BybitError } from './bybit.js';
 
 type Pending = { link: string; side: 'BUY' | 'SELL'; qty: string };
 type State = { cash: number; btc: number; startPrice: number; startedAt: number; pending?: Pending };
@@ -95,8 +95,18 @@ async function main() {
           const pending: Pending = { link: randomUUID(), side: decision.action, qty };
           s = { ...s, pending };
           save(s);
-          await placeOrder(pending.side, pending.qty, pending.link);
-          s = await reconcile(s);
+          try {
+            await placeOrder(pending.side, pending.qty, pending.link);
+          } catch (error) {
+            // Only a documented, explicit insufficient-balance response is safe to clear.
+            // Timeout, duplicate ID and other ambiguous errors retain the pending order.
+            if (!(error instanceof BybitError) || error.code !== 170131) throw error;
+            const { pending: rejected, ...next } = s;
+            save(next);
+            s = next;
+            log({ type: 'rejected', order: rejected?.link, code: error.code, message: error.message });
+          }
+          if (s.pending) s = await reconcile(s);
         }
       } catch (error) {
         log({ type: 'error', message: error instanceof Error ? error.message : String(error) });

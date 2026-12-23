@@ -1,10 +1,46 @@
 import { config } from './config.js';
 import type { Market } from './bybit.js';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export type Decision = { action: 'BUY' | 'SELL' | 'HOLD'; reason: string };
 
+async function fetchWithRetry(
+  url: string,
+  options: RequestInit
+): Promise<Response> {
+  const maxRetries = 5;
+
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, {
+      ...options,
+      signal: AbortSignal.timeout(45_000),
+    });
+
+    if (res.status !== 429) return res;
+
+    const body = await res.text();
+    const raw = res.headers.get('retry-after');
+    const seconds = raw === null ? 60 : Number(raw);
+    const wait = Number.isFinite(seconds) && seconds >= 0
+      ? seconds + 1
+      : 60;
+
+    const dailyLimit = /per day|\b(TPD|RPD)\b/i.test(body);
+
+    if (attempt >= maxRetries || dailyLimit || wait > 120) {
+      throw new Error(`Groq HTTP 429: ${body}`);
+    }
+
+    console.log(
+      `Groq rate limit. Retrying in ${wait}s...`
+    );
+
+    await sleep(wait * 1000);
+  }
+}
+
 export async function decide(market: Market, portfolio: { cash: number; btc: number }): Promise<Decision> {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+  const res = await fetchWithRetry('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.groqKey}`, 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(45_000), redirect: 'error',
@@ -19,7 +55,14 @@ export async function decide(market: Market, portfolio: { cash: number; btc: num
       ],
     }),
   });
-  if (!res.ok) throw new Error(`Groq HTTP ${res.status}`);
+ if (!res.ok) {
+  const body = await res.text();
+  const retryAfter = res.headers.get('retry-after');
+
+  throw new Error(
+    `Groq HTTP ${res.status}: ${body}. Retry after: ${retryAfter}s`
+  );
+}
   const data = await res.json() as { choices: { message: { content: string | null } }[] };
   const text = data.choices[0]?.message.content;
   if (!text) throw new Error('Empty AI response');

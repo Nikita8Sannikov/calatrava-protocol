@@ -1,6 +1,0 @@
-{"at":"2026-12-22T19:57:02.224Z","type":"portfolio","cash":50,"btc":0,"equity":50,"pnlPct":0,"buyAndHold":50}
-{"at":"2026-12-22T19:57:02.761Z","type":"decision","action":"BUY","reason":"Текущая цена близка к недавнему минимуму, есть небольшая возможность роста, покупаем до 10 USDT"}
-{"at":"2026-12-22T19:57:02.989Z","type":"error","message":"Bybit 170131: Insufficient balance."}
-{"at":"2026-12-22T20:13:03.576Z","type":"portfolio","cash":50,"btc":0,"equity":50,"pnlPct":0,"buyAndHold":50.08467764135881}
-{"at":"2026-12-22T20:13:03.948Z","type":"decision","action":"BUY","reason":"Цена стабилизируется около 45k, небольшая покупка улучшит позицию без большого риска"}
-{"at":"2026-12-22T20:13:04.350Z","type":"fill","side":"BUY","order":"f10d5f67-cb3d-49f3-a549-493cc7d010a7","status":"Filled","qty":0.000219855115478899,"value":10,"fees":{"BTC":"0.000000219855115478"},"cash":40,"btc":0.000219635260363421,"startPrice":45407.5,"startedAt":1797969421848}

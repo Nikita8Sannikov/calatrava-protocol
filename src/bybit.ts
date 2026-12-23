@@ -4,6 +4,13 @@ import { config } from './config.js';
 type Params = Record<string, string | number>;
 type Response<T> = { retCode: number; retMsg: string; result: T };
 
+export class BybitError extends Error {
+  constructor(public readonly code: number, message: string) {
+    super(`Bybit ${code}: ${message}`);
+    this.name = 'BybitError';
+  }
+}
+
 async function request<T>(method: 'GET' | 'POST', path: string, params: Params, auth = false): Promise<T> {
   const query = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
   const payload = method === 'GET' ? query : JSON.stringify(params);
@@ -27,7 +34,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, params: Params, 
   });
   if (!res.ok) throw new Error(`Bybit HTTP ${res.status}`);
   const data = await res.json() as Response<T>;
-  if (data.retCode !== 0) throw new Error(`Bybit ${data.retCode}: ${data.retMsg}`);
+  if (data.retCode !== 0) throw new BybitError(data.retCode, data.retMsg);
   return data.result;
 }
 
@@ -82,4 +89,23 @@ export async function getOrder(link: string): Promise<Order | undefined> {
   if (recent.list[0]) return recent.list[0];
   const history = await request<{ list: Order[] }>('GET', '/v5/order/history', params, true);
   return history.list[0];
+}
+
+// Public market data only; no account credentials or order endpoints.
+export async function getHistoricalCandles(start: number, end: number): Promise<number[][]> {
+  const step = 900_000;
+  if (start % step || end % step || start >= end) throw new Error('Invalid history range');
+  const candles: number[][] = [];
+  for (let from = start; from < end; from += step * 1000) {
+    const until = Math.min(end, from + step * 1000);
+    const data = await request<{ list: string[][] }>('GET', '/v5/market/kline', {
+      ...market, interval: '15', start: from, end: until - 1, limit: 1000,
+    });
+    candles.push(...data.list.map(c => c.slice(0, 6).map(Number)));
+  }
+  candles.sort((a, b) => a[0] - b[0]);
+  if (candles.length !== (end - start) / step || candles.some((c, i) =>
+    c.length !== 6 || c.some(v => !Number.isFinite(v)) || c[0] !== start + i * step ||
+    c.slice(1, 5).some(v => v <= 0) || c[5] < 0)) throw new Error('Incomplete or invalid historical candles');
+  return candles;
 }
