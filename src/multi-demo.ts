@@ -68,6 +68,7 @@ async function load(): Promise<State> {
 async function main() {
   const provider=parseProvider(process.argv.find(v=>v.startsWith('--provider='))?.slice(11) ?? 'ollama');
   const checking=process.argv.includes('--check'), once=process.argv.includes('--once');
+  const analytics=process.argv.includes('--analytics')?'indicators-v1':'raw';
   if (!checking && !once && !process.argv.includes('--trade')) throw new Error('Use --check, --once (one demo iteration), or --trade (continuous demo).');
   checkProvider(provider);
   mkdirSync('data',{recursive:true});
@@ -78,7 +79,7 @@ async function main() {
     if (!checking && s.pending) s=await reconcile(s);
     await verifyBalance(s);
     const rules=Object.fromEntries(await Promise.all(symbols.map(async k=>[k,await getRules(k)] as const))) as Record<Symbol,Awaited<ReturnType<typeof getRules>>>;
-    console.log(`Bybit DEMO multi: ${provider}/${modelFor(provider)}`);
+    console.log(`Bybit DEMO multi: ${provider}/${modelFor(provider)} [${analytics}]`);
     if (!checking && !existsSync(file)) { save(s); log({type:'migration',cash:s.cash,positions:s.positions,startedAt:s.startedAt}); }
     do {
       if (!checking && (stop.signal.aborted || Date.now()-s.startedAt>=config.durationMs)) break;
@@ -88,9 +89,9 @@ async function main() {
       const portfolio={cash:s.cash,positions:record(k=>({quantity:s.positions[k],valueUSDT:s.positions[k]*markets[k].price}))};
       const report={type:'portfolio',...portfolio,equity,pnlPct:(equity/config.initialCash-1)*100,btcBuyAndHold:config.initialCash*markets.BTCUSDT.price/s.startPrice};
       if(checking)console.log(report);else log(report);
-      const d=await decideMulti(markets,portfolio,provider,'demo');
+      const d=await decideMulti(markets,portfolio,provider,'demo',analytics);
       if(checking){console.log(d);console.log('Check only. No orders submitted, no migration saved.');return;}
-      log({type:'decision',...d});
+      log({type:'decision',analytics,...d});
       if(d.action!=='HOLD' && d.symbol && !stop.signal.aborted && Date.now()-s.startedAt<config.durationMs){
         const k=d.symbol as Symbol;
         if(!symbols.includes(k))throw new Error('Invalid symbol');

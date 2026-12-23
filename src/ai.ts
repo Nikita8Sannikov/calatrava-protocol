@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from './config.js';
 import type { Market } from './bybit.js';
+import { indicators } from './indicators.js';
 
 export type Decision = { action: 'BUY' | 'SELL' | 'HOLD'; reason: string };
 export type Provider = 'groq' | 'cerebras' | 'ollama';
@@ -96,13 +97,14 @@ export async function decide(market: Market, portfolio: { cash: number; btc: num
   return { action: value.action!, reason: value.reason.slice(0, 500) };
 }
 
+export type Analytics = 'raw' | 'indicators-v1';
 export type MultiDecision = Decision & { symbol: string | null };
-export async function decideMulti(markets: Record<string, Market>, portfolio: { cash: number; positions: Record<string, { quantity: number; valueUSDT: number }> }, provider: Provider, mode: 'historical' | 'demo' = 'historical'): Promise<MultiDecision> {
+export async function decideMulti(markets: Record<string, Market>, portfolio: { cash: number; positions: Record<string, { quantity: number; valueUSDT: number }> }, provider: Provider, mode: 'historical' | 'demo' = 'historical', analytics: Analytics = 'raw'): Promise<MultiDecision> {
   const symbols = Object.keys(markets);
   const schema = { type: 'object', properties: { action: { type: 'string', enum: ['BUY', 'SELL', 'HOLD'] }, symbol: { enum: [...symbols, null] }, reason: { type: 'string' } }, required: ['action', 'symbol', 'reason'], additionalProperties: false };
   const messages: Message[] = [
-    { role: 'system', content: `You are a spot portfolio agent in ${mode === 'historical' ? 'a historical simulation' : 'a live demo-only simulation'}. One shared USDT cash balance; positions are quantities and current USDT values. Choose at most one action per step. BUY spends up to 10 USDT of available cash; SELL liquidates the selected tracked position subject to minimum order and rounding; HOLD has symbol null. No leverage or shorts. Aim for risk-adjusted net return after fees. Use only supplied ${mode === 'historical' ? 'historical' : 'market'} data. Do not invent balances or market data. Return only JSON with action BUY/SELL/HOLD, symbol (one supplied symbol for BUY/SELL, null for HOLD), and a short reason in Russian.` },
-    { role: 'user', content: JSON.stringify({ portfolio, candleFields: ['open','high','low','close','volume'], candleIntervalMinutes: 15, markets: Object.fromEntries(Object.entries(markets).map(([symbol, m]) => [symbol, { price: m.price, candles: m.candles.map(c => c.slice(1, 6)) }])) }) },
+    { role: 'system', content: `You are a spot portfolio agent in ${mode === 'historical' ? 'a historical simulation' : 'a live demo-only simulation'}. One shared USDT cash balance; positions are quantities and current USDT values. Choose at most one action per step. BUY spends up to 10 USDT of available cash; SELL liquidates the selected tracked position subject to minimum order and rounding; HOLD has symbol null. No leverage or shorts. Aim for risk-adjusted net return after fees. Use only supplied ${mode === 'historical' ? 'historical' : 'market'} data. Do not invent balances or market data.${analytics === 'indicators-v1' ? ' Computed indicators use only closed 15-minute candles. EMA/MACD are approximate due to limited warm-up and first-close initialization. RSI and MACD are not guarantees; do not invent indicators or infer a trade from them alone. Check the actual cash and position before choosing an action.' : ''} Return only JSON with action BUY/SELL/HOLD, symbol (one supplied symbol for BUY/SELL, null for HOLD), and a short reason in Russian.` },
+    { role: 'user', content: JSON.stringify({ portfolio, candleFields: ['open','high','low','close','volume'], candleIntervalMinutes: 15, markets: Object.fromEntries(Object.entries(markets).map(([symbol, m]) => [symbol, { price: m.price, candles: m.candles.map(c => c.slice(1, 6)), ...(analytics === 'indicators-v1' ? { indicators: indicators(m.candles) } : {}) }])) }) },
   ];
   const text = await adapters[provider].complete(messages, schema);
   const value = JSON.parse(text) as Partial<MultiDecision> | null;
