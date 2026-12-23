@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirS
 import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from './config.js';
 import { decideMulti, checkProvider, parseProvider, modelFor } from './ai.js';
+import { readDemoMemory, tradeMemory } from './trade-memory.js';
 import { getBalance, getMarket, getRules, placeOrder, getOrder, BybitError } from './bybit.js';
 
 const symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] as const;
@@ -68,6 +69,7 @@ async function load(): Promise<State> {
 async function main() {
   const provider=parseProvider(process.argv.find(v=>v.startsWith('--provider='))?.slice(11) ?? 'ollama');
   const checking=process.argv.includes('--check'), once=process.argv.includes('--once');
+  const memory=process.argv.includes('--memory');
   const analytics=process.argv.includes('--analytics')?'indicators-v1':'raw';
   if (!checking && !once && !process.argv.includes('--trade')) throw new Error('Use --check, --once (one demo iteration), or --trade (continuous demo).');
   checkProvider(provider);
@@ -79,7 +81,7 @@ async function main() {
     if (!checking && s.pending) s=await reconcile(s);
     await verifyBalance(s);
     const rules=Object.fromEntries(await Promise.all(symbols.map(async k=>[k,await getRules(k)] as const))) as Record<Symbol,Awaited<ReturnType<typeof getRules>>>;
-    console.log(`Bybit DEMO multi: ${provider}/${modelFor(provider)} [${analytics}]`);
+    console.log(`Bybit DEMO multi: ${provider}/${modelFor(provider)} [${analytics}${memory?'+memory-v1':''}]`);
     if (!checking && !existsSync(file)) { save(s); log({type:'migration',cash:s.cash,positions:s.positions,startedAt:s.startedAt}); }
     do {
       if (!checking && (stop.signal.aborted || Date.now()-s.startedAt>=config.durationMs)) break;
@@ -89,7 +91,7 @@ async function main() {
       const portfolio={cash:s.cash,positions:record(k=>({quantity:s.positions[k],valueUSDT:s.positions[k]*markets[k].price}))};
       const report={type:'portfolio',...portfolio,equity,pnlPct:(equity/config.initialCash-1)*100,btcBuyAndHold:config.initialCash*markets.BTCUSDT.price/s.startPrice};
       if(checking)console.log(report);else log(report);
-      const d=await decideMulti(markets,portfolio,provider,'demo',analytics);
+      const d=await decideMulti(markets,portfolio,provider,'demo',analytics,memory?tradeMemory(readDemoMemory('data/multi-events.jsonl'),markets):undefined);
       if(checking){console.log(d);console.log('Check only. No orders submitted, no migration saved.');return;}
       log({type:'decision',analytics,...d});
       if(d.action!=='HOLD' && d.symbol && !stop.signal.aborted && Date.now()-s.startedAt<config.durationMs){
