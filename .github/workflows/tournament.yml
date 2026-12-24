@@ -26,13 +26,12 @@ jobs:
 
       - run: npx tsc --noEmit
 
-      - name: Tournament step
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      - name: Test market APIs
         run: |
-          node --import tsx src/tournament.ts \
-            --provider=groq \
-            --once \
-            --interval-minutes=60 \
-            --state-dir=data/tournament-cloud-smoke
+          echo "=== Bybit ==="
+          curl -sS -w '\nHTTP %{http_code}\n' \
+            'https://api-demo.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT'
+
+          echo "=== Kraken ==="
+          curl -sS -w '\nHTTP %{http_code}\n' \
+            'https://api.kraken.com/0/public/Ticker?pair=XBTUSDT,ETHUSDT,SOLUSDT'
