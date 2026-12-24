@@ -3,6 +3,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirS
 import { setTimeout as sleep } from 'node:timers/promises';
 import { config } from './config.js';
 import { decideMulti, checkProvider, parseProvider, modelFor } from './ai.js';
+import type { NewsContext } from './ai.js';
+import { getNews } from './news.js';
 import { readDemoMemory, tradeMemory } from './trade-memory.js';
 import { riskView, buyCap } from './risk.js';
 import { getBalance, getMarket, getRules, placeOrder, getOrder, BybitError } from './bybit.js';
@@ -67,11 +69,40 @@ async function load(): Promise<State> {
   const s:State={version:1,cash:old.cash,positions:{BTCUSDT:old.btc,ETHUSDT:0,SOLUSDT:0},startedAt:old.startedAt,startPrice:old.startPrice};
   validate(s); return s;
 }
+async function newsContext(): Promise<NewsContext> {
+  try {
+    const snapshot = await getNews();
+    const now = Date.now();
+    const fetched = Date.parse(snapshot.fetchedAt);
+    if (!Number.isFinite(fetched) || fetched > now || now - fetched >= 60 * 60 * 1000) {
+      throw new Error('Invalid or stale news snapshot');
+    }
+    const items: NewsContext['items'] = [];
+    const seen = new Set<string>();
+    if (snapshot.status === 'ok' && Array.isArray(snapshot.items)) {
+      for (const item of snapshot.items) {
+        if (!item || typeof item.title !== 'string' || typeof item.content !== 'string' || typeof item.url !== 'string' || typeof item.published_date !== 'string' || !Number.isFinite(item.score)) continue;
+        const published = Date.parse(item.published_date);
+        if (!Number.isFinite(published) || published > fetched || fetched - published > 24 * 60 * 60 * 1000) continue;
+        if (seen.has(item.url)) continue;
+        seen.add(item.url);
+        items.push({ title: item.title.slice(0, 200), url: item.url.slice(0, 400), content: item.content.slice(0, 750), published_date: item.published_date, score: item.score });
+        if (items.length >= 3) break;
+      }
+    }
+    return { fetchedAt: snapshot.fetchedAt, status: snapshot.status, items };
+  } catch (error) {
+    console.warn('[NEWS] Context unavailable:', error);
+    return { fetchedAt: new Date().toISOString(), status: 'error', items: [] };
+  }
+}
 async function main() {
   const provider=parseProvider(process.argv.find(v=>v.startsWith('--provider='))?.slice(11) ?? 'ollama');
   const checking=process.argv.includes('--check'), once=process.argv.includes('--once');
   const memory=process.argv.includes('--memory');
   const risk=process.argv.includes('--risk');
+  const newsEnabled=process.argv.includes('--news'), compareNews=process.argv.includes('--compare-news');
+  if (compareNews && (!checking || !newsEnabled)) throw new Error('--compare-news requires --check --news');
   const analytics=process.argv.includes('--analytics')?'indicators-v1':'raw';
   if (!checking && !once && !process.argv.includes('--trade')) throw new Error('Use --check, --once (one demo iteration), or --trade (continuous demo).');
   checkProvider(provider);
@@ -83,7 +114,7 @@ async function main() {
     if (!checking && s.pending) s=await reconcile(s);
     await verifyBalance(s);
     const rules=Object.fromEntries(await Promise.all(symbols.map(async k=>[k,await getRules(k)] as const))) as Record<Symbol,Awaited<ReturnType<typeof getRules>>>;
-    console.log(`Bybit DEMO multi: ${provider}/${modelFor(provider)} [${analytics}${memory?'+memory-v1':''}${risk?'+risk-v1':''}]`);
+    console.log(`Bybit DEMO multi: ${provider}/${modelFor(provider)} [${analytics}${memory?'+memory-v1':''}${risk?'+risk-v1':''}${newsEnabled?'+news-v1':''}]`);
     if (!checking && !existsSync(file)) { save(s); log({type:'migration',cash:s.cash,positions:s.positions,startedAt:s.startedAt}); }
     do {
       if (!checking && (stop.signal.aborted || Date.now()-s.startedAt>=config.durationMs)) break;
@@ -94,9 +125,20 @@ async function main() {
       const riskSnapshot=risk?riskView(portfolio,config.maxBuy):undefined;
       const report={type:'portfolio',...portfolio,...(riskSnapshot?{risk:riskSnapshot}:{}),equity,pnlPct:(equity/config.initialCash-1)*100,btcBuyAndHold:config.initialCash*markets.BTCUSDT.price/s.startPrice};
       if(checking)console.log(report);else log(report);
-      const d=await decideMulti(markets,portfolio,provider,'demo',analytics,memory?tradeMemory(readDemoMemory('data/multi-events.jsonl'),markets):undefined,riskSnapshot);
+      const memorySnapshot=memory?tradeMemory(readDemoMemory('data/multi-events.jsonl'),markets):undefined;
+      const news=newsEnabled?await newsContext():undefined;
+      if(news) console.log('[NEWS] Context:', {status:news.status,fetchedAt:news.fetchedAt,items:news.items.map(item=>item.title)});
+      // Keep the original prompt when no usable news is available.
+      const usableNews=news?.status==='ok' && news.items.length>0?news:undefined;
+      if(compareNews){
+        const baseline=await decideMulti(markets,portfolio,provider,'demo',analytics,memorySnapshot,riskSnapshot);
+        const withNews=usableNews?await decideMulti(markets,portfolio,provider,'demo',analytics,memorySnapshot,riskSnapshot,usableNews):null;
+        console.log({type:'news_comparison',baseline,withNews,news});
+        console.log('Check only. No orders submitted, no migration saved.');return;
+      }
+      const d=await decideMulti(markets,portfolio,provider,'demo',analytics,memorySnapshot,riskSnapshot,usableNews);
       if(checking){console.log(d);console.log('Check only. No orders submitted, no migration saved.');return;}
-      log({type:'decision',analytics,risk:risk?'risk-v1':'off',...d});
+      log({type:'decision',analytics,risk:risk?'risk-v1':'off',...(news?{news}:{}),...d});
       if(d.action!=='HOLD' && d.symbol && !stop.signal.aborted && Date.now()-s.startedAt<config.durationMs){
         const k=d.symbol as Symbol;
         if(!symbols.includes(k))throw new Error('Invalid symbol');
