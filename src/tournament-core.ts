@@ -8,14 +8,16 @@ export const names = ['baseline', 'withNews', 'buyAndHold', 'cash'] as const;
 export type Name = typeof names[number];
 export type Markets = Record<Symbol, Market>;
 export type Rules = Record<Symbol, { basePrecision: string; quotePrecision: string; minOrderAmt: string }>;
-export const INITIAL = 50, STAKE = 10, FEE = 0.001, SLIPPAGE = 0.0005;
+export const INITIAL_BTC = 0.0011, STAKE = 10, FEE = 0.001, SLIPPAGE = 0.0005;
 export type Portfolio = {
   cash: number; positions: Record<Symbol, number>; peak: number; maxDrawdownPct: number;
+  peakBTC: number; maxDrawdownBtcPct: number;
   fees: number; slippageCost: number; buys: number; sells: number; memory: MemoryEntry[];
 };
-export function newPortfolio(): Portfolio {
-  return { cash: INITIAL, positions: { BTCUSDT: 0, ETHUSDT: 0, SOLUSDT: 0 }, peak: INITIAL,
-    maxDrawdownPct: 0, fees: 0, slippageCost: 0, buys: 0, sells: 0, memory: [] };
+export function newPortfolio(initialPrice: number): Portfolio {
+  if (!Number.isFinite(initialPrice) || initialPrice <= 0) throw new Error("Invalid initial BTC price");
+  return { cash: 0, positions: { BTCUSDT: INITIAL_BTC, ETHUSDT: 0, SOLUSDT: 0 }, peak: INITIAL_BTC * initialPrice,
+    peakBTC: INITIAL_BTC, maxDrawdownBtcPct: 0, maxDrawdownPct: 0, fees: 0, slippageCost: 0, buys: 0, sells: 0, memory: [] };
 }
 export function view(p: Portfolio, markets: Markets) {
   return { cash: p.cash, positions: Object.fromEntries(symbols.map(s => [s, { quantity: p.positions[s], valueUSDT: p.positions[s] * markets[s].price }])) };
@@ -27,6 +29,9 @@ export function mark(p: Portfolio, markets: Markets) {
   const value = equity(p, markets);
   p.peak = Math.max(p.peak, value);
   p.maxDrawdownPct = Math.max(p.maxDrawdownPct, 100 * (1 - value / p.peak));
+  const btcValue = value / markets.BTCUSDT.price;
+  p.peakBTC = Math.max(p.peakBTC, btcValue);
+  p.maxDrawdownBtcPct = Math.max(p.maxDrawdownBtcPct, 100 * (1 - btcValue / p.peakBTC));
   return value;
 }
 function floorTo(n: number, step: string) {
