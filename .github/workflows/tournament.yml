@@ -2,9 +2,11 @@ name: Calatrava Tournament
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: calatrava-tournament
@@ -12,11 +14,17 @@ concurrency:
 
 jobs:
   tournament:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          ref: tournament-data
+          path: .tournament-state
 
       - uses: actions/setup-node@v4
         with:
@@ -36,4 +44,19 @@ jobs:
             --market-source=kraken \
             --once \
             --interval-minutes=60 \
-            --state-dir=data/tournament-cloud-smoke
+            --state-dir=.tournament-state
+
+      - name: Save tournament state
+        working-directory: .tournament-state
+        run: |
+          git config user.name "calatrava-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -- state.json
+
+          if git diff --cached --quiet; then
+            echo "No state changes"
+          else
+            git commit -m "data: tournament step $(date -u +%FT%TZ)"
+            git push origin HEAD:tournament-data
+          fi
