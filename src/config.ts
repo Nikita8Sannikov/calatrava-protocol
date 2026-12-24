@@ -7,8 +7,8 @@ function required(name: string): string {
 export const config = {
   // Deliberately fixed: no live-trading endpoint or environment override.
   bybitUrl: 'https://api-demo.bybit.com',
-  bybitKey: required('BYBIT_API_KEY'),
-  bybitSecret: required('BYBIT_API_SECRET'),
+  get bybitKey() { return required('BYBIT_API_KEY'); },
+  get bybitSecret() { return required('BYBIT_API_SECRET'); },
   groqKey: process.env.GROQ_API_KEY?.trim() ?? '',
   model: 'openai/gpt-oss-120b',
   symbol: 'BTCUSDT',

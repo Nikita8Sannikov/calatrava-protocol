@@ -1,0 +1,95 @@
+import { mkdir, readFile, writeFile, rename, rmdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { config } from './config.js';
+import { getMarket, getRules } from './bybit.js';
+import { decideMulti, parseProvider, checkProvider, modelFor } from './ai.js';
+import type { MultiDecision, NewsContext } from './ai.js';
+import { tradeMemory } from './trade-memory.js';
+import { newsContext } from './tournament-news.js';
+import { symbols, names, newPortfolio, view, mark, execute, INITIAL, FEE, SLIPPAGE, STAKE } from './tournament-core.js';
+import type { Name, Portfolio, Markets, Rules } from './tournament-core.js';
+
+type Settings = { provider: string; model: string; intervalMinutes: number; durationMs: number; initial: number; stake: number; fee: number; slippage: number; version: 'tournament-v1' };
+type Step = { slot: number; at: string; markets: Markets; news: NewsContext; decisions: Record<string, MultiDecision>; outcomes: Record<string, unknown>; errors: string[]; stats: Record<Name, ReturnType<typeof stats>> };
+type State = { version: 1; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[] };
+function stats(p: Portfolio, markets: Markets) {
+  const value = mark(p, markets);
+  return { equity: value, pnlPct: (value / INITIAL - 1) * 100, maxDrawdownPct: p.maxDrawdownPct, cash: p.cash, positions: { ...p.positions }, fees: p.fees, slippageCost: p.slippageCost, buys: p.buys, sells: p.sells };
+}
+function option(name: string, fallback: string) { return process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback; }
+function hold(reason: string): MultiDecision { return { action: 'HOLD', symbol: null, reason }; }
+function fresh(settings: Settings): State {
+  return { version: 1, settings, startedAt: 0, lastSlot: null, portfolios: Object.fromEntries(names.map(n => [n, newPortfolio()])) as State['portfolios'], history: [] };
+}
+async function load(path: string, settings: Settings): Promise<State> {
+  let raw: string;
+  try { raw = await readFile(path, 'utf8'); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fresh(settings);
+    throw error;
+  }
+  const state = JSON.parse(raw) as State;
+  if (state.version !== 1 || JSON.stringify(state.settings) !== JSON.stringify(settings)) throw new Error('Tournament configuration differs from saved state. Use a separate --state-dir for another experiment.');
+  if (!Array.isArray(state.history) || !Number.isFinite(state.startedAt) || state.startedAt <= 0 || !Number.isInteger(state.lastSlot) || state.history.at(-1)?.slot !== state.lastSlot) throw new Error('Invalid tournament state');
+  for (const name of names) {
+    const p = state.portfolios?.[name];
+    if (!p || !p.positions || !Array.isArray(p.memory) || ![p.cash, p.peak, p.maxDrawdownPct, p.fees, p.slippageCost, p.buys, p.sells, ...symbols.map(s => p.positions[s])].every(n => Number.isFinite(n) && n >= 0)) throw new Error(`Invalid portfolio: ${name}`);
+  }
+  return state;
+}
+async function main() {
+  if (!process.argv.includes('--once')) throw new Error('Use --once (one scheduled, simulated step)');
+  const provider = parseProvider(option('provider', 'ollama'));
+  const intervalMinutes = Number(option('interval-minutes', '15'));
+  if (![15, 30, 60].includes(intervalMinutes)) throw new Error('Interval must be 15, 30 or 60 minutes');
+  checkProvider(provider);
+  const settings: Settings = { provider, model: modelFor(provider), intervalMinutes, durationMs: config.durationMs, initial: INITIAL, stake: STAKE, fee: FEE, slippage: SLIPPAGE, version: 'tournament-v1' };
+  const dir = resolve(option('state-dir', 'data/tournament'));
+  const path = join(dir, 'state.json'), lock = join(dir, 'lock');
+  await mkdir(dir, { recursive: true });
+  try { await mkdir(lock); } catch { throw new Error(`Tournament already running or stale lock: ${lock}`); }
+  try {
+    const state = await load(path, settings);
+    const now = Date.now(), slot = Math.floor(now / (intervalMinutes * 60_000));
+    if (state.startedAt && now - state.startedAt >= settings.durationMs) { console.log('Tournament duration reached. State preserved.'); return; }
+    if (state.lastSlot !== null && slot <= state.lastSlot) { console.log('Already processed this interval. No requests or trades.'); return; }
+    // Get news first, then one common market snapshot. No wallet or order calls.
+    const news = await newsContext();
+    const [markets, rules] = await Promise.all([
+      Promise.all(symbols.map(async s => [s, await getMarket(s)] as const)).then(a => Object.fromEntries(a) as Markets),
+      Promise.all(symbols.map(async s => [s, await getRules(s)] as const)).then(a => Object.fromEntries(a) as Rules),
+    ]);
+    const at = new Date().toISOString();
+    if (!state.startedAt) state.startedAt = Date.parse(at);
+    for (const n of names) mark(state.portfolios[n], markets);
+    const agents = ['baseline', 'withNews'] as const;
+    const responses = await Promise.allSettled(agents.map(n => {
+      const p = state.portfolios[n];
+      return decideMulti(markets, view(p, markets), provider, 'demo', 'indicators-v1', tradeMemory(p.memory, markets), undefined, n === 'withNews' ? news : undefined);
+    }));
+    const decisions: Record<string, MultiDecision> = {}, outcomes: Record<string, unknown> = {}, errors: string[] = [];
+    for (const [i, result] of responses.entries()) {
+      const n = agents[i];
+      if (result.status === 'fulfilled') decisions[n] = result.value;
+      else errors.push(`${n}: ${String(result.reason).slice(0, 300)}`);
+    }
+    // Both AI arms skip when either inference fails; preserve raw successful decision for audit.
+    for (const n of agents) {
+      outcomes[n] = execute(state.portfolios[n], errors.length ? hold('Paired inference failed; both arms skipped') : decisions[n], markets, rules, at);
+    }
+    const benchmark = state.portfolios.buyAndHold;
+    const d: MultiDecision = benchmark.buys === 0 ? { action: 'BUY', symbol: 'BTCUSDT', reason: 'Initial passive BTC allocation' } : hold('Passive BTC holding');
+    decisions.buyAndHold = d;
+    outcomes.buyAndHold = execute(benchmark, d, markets, rules, at, INITIAL);
+    decisions.cash = hold('Passive USDT holding');
+    outcomes.cash = execute(state.portfolios.cash, decisions.cash, markets, rules, at);
+    const report = Object.fromEntries(names.map(n => [n, stats(state.portfolios[n], markets)])) as Step['stats'];
+    state.lastSlot = slot;
+    state.history.push({ slot, at, markets, news, decisions, outcomes, errors, stats: report });
+    // One atomic state file: portfolios and audit history are committed together.
+    const tmp = `${path}.tmp`;
+    await writeFile(tmp, JSON.stringify(state)); await rename(tmp, path);
+    console.log(JSON.stringify({ type: 'tournament_step', settings, at, slot, steps: state.history.length, news: { status: news.status, count: news.items.length }, decisions, outcomes, errors, stats: report }, null, 2));
+    console.table(names.map(name => ({ name, equity: report[name].equity.toFixed(4), pnlPct: report[name].pnlPct.toFixed(3), drawdownPct: report[name].maxDrawdownPct.toFixed(3), buys: report[name].buys, sells: report[name].sells })));
+  } finally { await rmdir(lock); }
+}
+main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
