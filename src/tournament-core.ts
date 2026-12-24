@@ -7,7 +7,7 @@ export type Symbol = typeof symbols[number];
 export const names = ['baseline', 'withNews', 'buyAndHold', 'cash'] as const;
 export type Name = typeof names[number];
 export type Markets = Record<Symbol, Market>;
-export type Rules = Record<Symbol, { basePrecision: string; quotePrecision: string; minOrderAmt: string }>;
+export type Rules = Record<Symbol, { basePrecision: string; quotePrecision: string; minOrderAmt: string; minBaseQty?: string }>;
 export const INITIAL_BTC = 0.0011, STAKE = 10, FEE = 0.001, SLIPPAGE = 0.0005;
 export type Portfolio = {
   cash: number; positions: Record<Symbol, number>; peak: number; maxDrawdownPct: number;
@@ -50,7 +50,7 @@ export function execute(p: Portfolio, d: MultiDecision, markets: Markets, rules:
       ? floorTo(floorTo(Math.min(p.cash, budget) / (1 + FEE), r.quotePrecision) / price, r.basePrecision)
       : floorTo(p.positions[s], r.basePrecision);
     const value = qty * price, fee = value * FEE;
-    if (qty <= 0 || value < Number(r.minOrderAmt) || (d.action === 'BUY' && value + fee > p.cash + 1e-9)) {
+    if (qty <= 0 || qty < Number(r.minBaseQty ?? 0) || value < Number(r.minOrderAmt) || (d.action === 'BUY' && value + fee > p.cash + 1e-9)) {
       entry.outcome = 'skipped: insufficient cash/position or minimum order';
     } else {
       if (d.action === 'BUY') {

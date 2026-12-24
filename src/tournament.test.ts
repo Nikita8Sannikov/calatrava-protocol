@@ -43,3 +43,10 @@ test('USDT reserve gains BTC-equivalent value when BTC falls', () => {
   for(let i=0;i<12;i++) execute(a,hold,markets,rules,at);
   assert.equal(a.memory.length,8); assert.equal(a.sells,1);
 });
+test('Kraken minimum base quantity blocks too-small orders', () => {
+  const p=fresh(); execute(p,sell,markets,rules,at);
+  const restricted={...rules,ETHUSDT:{...rules.ETHUSDT,minBaseQty:'1'}};
+  const before=p.cash;
+  assert.match(execute(p,buy,markets,restricted,at).outcome,/skipped/);
+  close(p.cash,before);
+});

@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, rename, rmdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { config } from './config.js';
 import { getMarket, getRules } from './bybit.js';
+import { getKrakenSnapshot } from './kraken.js';
 import { decideMulti, parseProvider, checkProvider, modelFor } from './ai.js';
 import type { MultiDecision, NewsContext } from './ai.js';
 import { tradeMemory } from './trade-memory.js';
@@ -9,7 +10,7 @@ import { newsContext } from './tournament-news.js';
 import { symbols, names, newPortfolio, view, mark, equity, execute, INITIAL_BTC, FEE, SLIPPAGE, STAKE } from './tournament-core.js';
 import type { Name, Portfolio, Markets, Rules } from './tournament-core.js';
 
-type Settings = { provider: string; model: string; intervalMinutes: number; durationMs: number; initialBTC: number; stake: number; fee: number; slippage: number; version: 'tournament-btc-v2' };
+type Settings = { marketSource: 'bybit' | 'kraken'; provider: string; model: string; intervalMinutes: number; durationMs: number; initialBTC: number; stake: number; fee: number; slippage: number; version: 'tournament-btc-v2' };
 type Step = { slot: number; at: string; markets: Markets; news: NewsContext; decisions: Record<string, MultiDecision>; outcomes: Record<string, unknown>; errors: string[]; stats: Record<Name, ReturnType<typeof stats>> };
 type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[] };
 function stats(p: Portfolio, markets: Markets, initialUSDT: number) {
@@ -42,9 +43,11 @@ async function main() {
   const provider = parseProvider(option('provider', 'ollama'));
   const intervalMinutes = Number(option('interval-minutes', '15'));
   if (![15, 30, 60].includes(intervalMinutes)) throw new Error('Interval must be 15, 30 or 60 minutes');
+  const marketSource = option('market-source', 'bybit');
+  if (marketSource !== 'bybit' && marketSource !== 'kraken') throw new Error('Market source must be bybit or kraken');
   checkProvider(provider);
-  const settings: Settings = { provider, model: modelFor(provider), intervalMinutes, durationMs: config.durationMs, initialBTC: INITIAL_BTC, stake: STAKE, fee: FEE, slippage: SLIPPAGE, version: 'tournament-btc-v2' };
-  const dir = resolve(option('state-dir', 'data/tournament-btc'));
+  const settings: Settings = { marketSource, provider, model: modelFor(provider), intervalMinutes, durationMs: config.durationMs, initialBTC: INITIAL_BTC, stake: STAKE, fee: FEE, slippage: SLIPPAGE, version: 'tournament-btc-v2' };
+  const dir = resolve(option('state-dir', `data/tournament-btc-${marketSource}`));
   const path = join(dir, 'state.json'), lock = join(dir, 'lock');
   await mkdir(dir, { recursive: true });
   try { await mkdir(lock); } catch { throw new Error(`Tournament already running or stale lock: ${lock}`); }
@@ -55,7 +58,9 @@ async function main() {
     if (state && state.lastSlot !== null && slot <= state.lastSlot) { console.log('Already processed this interval. No requests or trades.'); return; }
     // Get news first, then one common market snapshot. No wallet or order calls.
     const news = await newsContext();
-    const [markets, rules] = await Promise.all([
+    const [markets, rules] = marketSource === 'kraken'
+      ? await getKrakenSnapshot().then(s => [s.markets, s.rules] as const)
+      : await Promise.all([
       Promise.all(symbols.map(async s => [s, await getMarket(s)] as const)).then(a => Object.fromEntries(a) as Markets),
       Promise.all(symbols.map(async s => [s, await getRules(s)] as const)).then(a => Object.fromEntries(a) as Rules),
     ]);
