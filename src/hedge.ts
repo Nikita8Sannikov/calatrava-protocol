@@ -40,7 +40,7 @@ function roleRequester(transport: ReturnType<typeof createGroqTransport>): Reque
 export const requestGroq:RequestRole = (role,data) => roleRequester(createGroqTransport())(role,data);
 function obj(v:unknown):Record<string,unknown> {if(!v||typeof v!=='object'||Array.isArray(v))throw new Error('Expected JSON object');return v as Record<string,unknown>;}
 function str(v:unknown) {if(typeof v!=='string'||!v.trim())throw new Error('Expected nonempty text');return v.trim().slice(0,400);}
-function parseDecision(v:unknown):MultiDecision {
+export function parseDecision(v:unknown):MultiDecision {
   const d=obj(v),action=d.action,symbol=d.symbol;
   if(action!=='BUY'&&action!=='SELL'&&action!=='HOLD')throw new Error('Invalid action');
   if(action==='HOLD'?symbol!==null:typeof symbol!=='string'||!symbols.includes(symbol as Symbol))throw new Error('Invalid symbol');
@@ -56,19 +56,19 @@ export function validateHedge(q:HedgeState,parentLastSlot:number|null) {
   if(!q||q.version!==HEDGE_VERSION||q.model!==config.model||q.intervalHours!==HEDGE_INTERVAL_HOURS||q.initialBTC!==INITIAL_BTC||!Number.isFinite(Date.parse(q.startedAt))||!Number.isFinite(q.initialBTCPrice)||q.initialBTCPrice<=0||!Number.isFinite(q.initialUSDT)||Math.abs(q.initialUSDT-INITIAL_BTC*q.initialBTCPrice)>1e-8||!Array.isArray(q.history)||!q.history.length||q.history[0].at!==q.startedAt||q.history.at(-1)?.slot!==q.lastSlot||parentLastSlot===null||q.lastSlot>parentLastSlot||q.history.some((h,i)=>!Number.isInteger(h.slot)||(i>0&&h.slot-q.history[i-1].slot<HEDGE_INTERVAL_HOURS)))throw new Error('Invalid hedge state; preserve tournament data');
   for(const n of hedgeNames){const p=q.portfolios?.[n];if(!p||!p.positions||!Array.isArray(p.memory)||![p.cash,p.peak,p.peakBTC,p.maxDrawdownBtcPct,p.maxDrawdownPct,p.fees,p.slippageCost,p.buys,p.sells,...symbols.map(s=>p.positions[s])].every(x=>Number.isFinite(x)&&x>=0))throw new Error(`Invalid hedge portfolio ${n}`);}
 }
-function commonContext(m:Markets,news:NewsContext,at:string){
+export function commonContext(m:Markets,news:NewsContext,at:string){
   const now=Date.parse(at);
   if(!Number.isFinite(now))throw new Error('Invalid hedge timestamp');
   const markets=Object.fromEntries(symbols.map(s=>{const x=m[s],last=x.candles.at(-1);if(!last||last[0]+900000>now||now-last[0]-900000>=900000)throw new Error(`Stale or open candle ${s}`);return [s,{price:x.price,bid:x.bid,ask:x.ask,indicators:indicators(x.candles),recentCloses:x.candles.slice(-16).map(c=>c[4])}];}));
   return {at,markets,candleIntervalMinutes:15,news:{status:news.status,items:news.items.slice(0,3).map(x=>({title:x.title.slice(0,160),content:x.content.slice(0,240),published_date:x.published_date}))},constraints:{fee:FEE,slippage:SLIPPAGE,stake:STAKE,initialBTC:INITIAL_BTC}};
 }
-function personalContext(p:Portfolio,m:Markets,r:Rules,at:string){
+export function personalContext(p:Portfolio,m:Markets,r:Rules,at:string){
   // Exactly the same deterministic executable action screening for both AI arms.
   const permitted: {action:string;symbol:string|null}[]=[{action:'HOLD',symbol:null}];
   for(const s of symbols)for(const a of ['BUY','SELL'] as const){if(execute(structuredClone(p),{action:a,symbol:s,reason:'screen'},m,r,at).outcome==='simulated fill')permitted.push({action:a,symbol:s});}
   return {portfolio:view(p,m),equityBTC:equity(p,m)/m.BTCUSDT.price,permitted,tradeMemory:tradeMemory(p.memory,m).recent.slice(-4).map(x=>({...x,reason:x.reason?.slice(0,120)}))};
 }
-function checked(p:Portfolio,d:MultiDecision,m:Markets,r:Rules,at:string):MultiDecision {
+export function checked(p:Portfolio,d:MultiDecision,m:Markets,r:Rules,at:string):MultiDecision {
   if(d.action==='HOLD')return d;
   return execute(structuredClone(p),d,m,r,at).outcome==='simulated fill'?d:hold('Движок отклонил: баланс, объём или минимум ордера');
 }

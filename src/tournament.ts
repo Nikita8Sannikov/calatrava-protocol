@@ -13,10 +13,12 @@ import { advanceQuant, validateQuant, quantNames } from './quant.js';
 import type { QuantState } from './quant.js';
 import { advanceHedge, hedgeDue, validateHedge } from './hedge.js';
 import type { HedgeState } from './hedge.js';
+import { advanceCompetitive, competitiveDue, validateCompetitive } from './competitive.js';
+import type { CompetitiveState } from './competitive.js';
 
 type Settings = { marketSource: 'bybit' | 'kraken'; provider: string; model: string; intervalMinutes: number; durationMs: number; initialBTC: number; stake: number; fee: number; slippage: number; version: 'tournament-btc-v2' };
 type Step = { slot: number; at: string; markets: Markets; news: NewsContext; decisions: Record<string, MultiDecision>; outcomes: Record<string, unknown>; errors: string[]; stats: Record<Name, ReturnType<typeof stats>> };
-type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[]; quant?: QuantState; hedge?: HedgeState };
+type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[]; quant?: QuantState; hedge?: HedgeState; competitive?: CompetitiveState };
 function stats(p: Portfolio, markets: Markets, initialUSDT: number) {
   const value = mark(p, markets);
   const equityBTC = value / markets.BTCUSDT.price;
@@ -42,6 +44,7 @@ async function load(path: string, settings: Settings): Promise<State | null> {
   }
   if (state.quant !== undefined) validateQuant(state.quant, state.lastSlot);
   if (state.hedge !== undefined) validateHedge(state.hedge, state.lastSlot);
+  if (state.competitive !== undefined) validateCompetitive(state.competitive, state.lastSlot);
   return state;
 }
 async function main() {
@@ -104,13 +107,23 @@ async function main() {
     catch (error) { errors.push(`quant: ${String(error).slice(0, 300)}`); }
     // New cohort is restricted to the hourly Groq/Kraken cloud tournament.
     // It uses the same fetched snapshot and never changes the original portfolios.
-    if (provider === 'groq' && marketSource === 'kraken' && intervalMinutes === 60 && hedgeDue(state.hedge, slot)) {
+    const cloud = provider === 'groq' && marketSource === 'kraken' && intervalMinutes === 60;
+    const hedgeScheduled = cloud && hedgeDue(state.hedge, slot);
+    if (hedgeScheduled) {
       try {
         state.hedge = await advanceHedge(state.hedge, markets, rules, news, at, slot, undefined, responses.some(r => r.status === 'rejected'));
         const h = state.hedge.history.at(-1)!;
         for (const error of h.audit.errors) errors.push(`hedge: ${error}`);
         console.log('Hedge cohort:', JSON.stringify({startedAt:state.hedge.startedAt,steps:state.hedge.history.length,audit:h.audit,decisions:h.decisions,stats:h.stats}));
       } catch (error) { errors.push(`hedge: ${String(error).slice(0, 300)}`); }
+    }
+    if (cloud && competitiveDue(state.competitive, slot, hedgeScheduled)) {
+      try {
+        state.competitive = await advanceCompetitive(state.competitive, markets, rules, news, at, slot, undefined, responses.some(r => r.status === 'rejected'));
+        const c = state.competitive.history.at(-1)!;
+        for (const error of c.audit.errors) errors.push(`competitive: ${error}`);
+        console.log('Competitive cohort:', JSON.stringify({startedAt:state.competitive.startedAt,steps:state.competitive.history.length,audit:c.audit,decisions:c.decisions,stats:c.stats}));
+      } catch(error) { errors.push(`competitive: ${String(error).slice(0,300)}`); }
     }
     state.lastSlot = slot;
     state.history.push({ slot, at, markets, news, decisions, outcomes, errors, stats: report });
