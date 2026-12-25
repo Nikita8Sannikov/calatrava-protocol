@@ -9,10 +9,12 @@ import { tradeMemory } from './trade-memory.js';
 import { newsContext } from './tournament-news.js';
 import { symbols, names, newPortfolio, view, mark, equity, execute, INITIAL_BTC, FEE, SLIPPAGE, STAKE } from './tournament-core.js';
 import type { Name, Portfolio, Markets, Rules } from './tournament-core.js';
+import { advanceQuant, validateQuant, quantNames } from './quant.js';
+import type { QuantState } from './quant.js';
 
 type Settings = { marketSource: 'bybit' | 'kraken'; provider: string; model: string; intervalMinutes: number; durationMs: number; initialBTC: number; stake: number; fee: number; slippage: number; version: 'tournament-btc-v2' };
 type Step = { slot: number; at: string; markets: Markets; news: NewsContext; decisions: Record<string, MultiDecision>; outcomes: Record<string, unknown>; errors: string[]; stats: Record<Name, ReturnType<typeof stats>> };
-type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[] };
+type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[]; quant?: QuantState };
 function stats(p: Portfolio, markets: Markets, initialUSDT: number) {
   const value = mark(p, markets);
   const equityBTC = value / markets.BTCUSDT.price;
@@ -36,6 +38,7 @@ async function load(path: string, settings: Settings): Promise<State | null> {
     const p = state.portfolios?.[name];
     if (!p || !p.positions || !Array.isArray(p.memory) || ![p.cash, p.peak, p.peakBTC, p.maxDrawdownBtcPct, p.maxDrawdownPct, p.fees, p.slippageCost, p.buys, p.sells, ...symbols.map(s => p.positions[s])].every(n => Number.isFinite(n) && n >= 0)) throw new Error(`Invalid portfolio: ${name}`);
   }
+  if (state.quant !== undefined) validateQuant(state.quant, state.lastSlot);
   return state;
 }
 async function main() {
@@ -94,6 +97,8 @@ async function main() {
     outcomes.cash = cashOutcome;
     const initialUSDT = state.initialUSDT;
     const report = Object.fromEntries(names.map(n => [n, stats(state.portfolios[n], markets, initialUSDT)])) as Step['stats'];
+    try { state.quant = advanceQuant(state.quant, markets, rules, at, slot); }
+    catch (error) { errors.push(`quant: ${String(error).slice(0, 300)}`); }
     state.lastSlot = slot;
     state.history.push({ slot, at, markets, news, decisions, outcomes, errors, stats: report });
     // One atomic state file: portfolios and audit history are committed together.
@@ -101,6 +106,11 @@ async function main() {
     await writeFile(tmp, JSON.stringify(state)); await rename(tmp, path);
     console.log(JSON.stringify({ type: 'tournament_step', settings, initialUSDT: state.initialUSDT, initialBTCPrice: state.initialBTCPrice, at, slot, steps: state.history.length, news: { status: news.status, count: news.items.length }, decisions, outcomes, errors, stats: report }, null, 2));
     console.table(names.map(name => ({ name, equity: report[name].equity.toFixed(4), pnlUSDT: report[name].pnlPct.toFixed(3), equityBTC: report[name].equityBTC.toFixed(8), pnlBTC: report[name].pnlBtcPct.toFixed(3), drawdownPct: report[name].maxDrawdownPct.toFixed(3), buys: report[name].buys, sells: report[name].sells })));
+    if (state.quant?.lastSlot === slot) {
+      const quant = state.quant.history.at(-1)!;
+      console.log("Quant cohort:", { startedAt: state.quant.startedAt, steps: state.quant.history.length, decisions: quant.decisions });
+      console.table(quantNames.map(n => ({name:n, equity:quant.stats[n].equity.toFixed(4), pnlUSDT:quant.stats[n].pnlPct.toFixed(3), pnlBTC:quant.stats[n].pnlBtcPct.toFixed(3), buys:quant.stats[n].buys, sells:quant.stats[n].sells})));
+    }
   } finally { await rmdir(lock); }
 }
 main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });

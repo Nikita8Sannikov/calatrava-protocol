@@ -122,7 +122,7 @@ function renderHistory(){const root=$('history'),all=historyRows(),a=$('agentFil
   if(!rows.length){const tr=el('tr'),td=el('td','empty','Нет событий по выбранному фильтру.');td.colSpan=5;tr.append(td);root.append(tr);}set('historyShown',`Показано ${Math.min(limit,rows.length)} / ${rows.length}`);$('more').hidden=rows.length<=limit;
 }
 function renderSettings(){const s=state.settings,h=state.history,last=h.at(-1),root=$('settings');const entries=[['Модель',`${s.provider} / ${s.model}`],['Рынок',s.marketSource],['Интервал',`${s.intervalMinutes} мин`],['Длительность',`${nfmt(s.durationMs/86400000,0)} дней`],['Начало',isoFmt(state.startedAt)],['Плановое окончание',isoFmt(state.startedAt+s.durationMs)],['Лимит покупки',`${nfmt(s.stake,2)} USDT`],['Комиссия',`${nfmt(s.fee*100,2)}%`],['Проскальзывание',`${nfmt(s.slippage*100,2)}% + bid/ask`],['Версия симулятора',s.version],['Начальная цена BTC',`${nfmt(state.initialBTCPrice,2)} USDT`],['Последний слот',String(last.slot)]];root.replaceChildren(...entries.map(([k,v])=>add(el('div','system-item'),el('span','',k),el('strong','',v??'—'))));const errors=h.flatMap(x=>(x.errors||[]).map(e=>({at:x.at,error:e}))).slice(-5).reverse(),box=$('errorList');box.hidden=!errors.length;box.replaceChildren(el('strong','','Последние ошибки API'));for(const e of errors)box.append(el('p','',`${dateFmt(e.at)} — ${e.error}`));}
-function render(){ $('dashboard').hidden=false;renderMetrics();renderLegend();renderChart();renderAgents();renderMarkets();renderNews();renderHistory();renderSettings(); }
+function render(){ $('dashboard').hidden=false;renderMetrics();renderLegend();renderChart();renderAgents();renderMarkets();renderNews();renderHistory();renderSettings();try{renderQuant();}catch(error){$('quantContent').replaceChildren(el('p','notice','Quant: '+error.message));} }
 for(const k of KEYS){const option=el('option','',AGENTS[k].name);option.value=k;$('agentFilter').append(option);}
 $('refresh').addEventListener('click',refresh);
 $('loadFile').addEventListener('click',()=>$('fileInput').click());
@@ -136,4 +136,54 @@ $('chart').addEventListener('pointermove',chartHover);$('chart').addEventListene
 new ResizeObserver(()=>{if(state)renderChart();}).observe($('chartWrap'));
 setInterval(()=>{if(!localMode&&!document.hidden)refresh();},60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!localMode)refresh();});
+
+// v0.14 is a separate cohort: do not merge with the older cohort's initial values.
+const QUANT_AGENTS={
+  meanReversion:{name:'Mean Reversion',desc:'RSI ≤ 30 и падение ≥ 1% · выход RSI ≥ 55',color:'#d8ad73'},
+  momentum:{name:'Momentum',desc:'Пробой 3ч максимума · выход ниже EMA21',color:'#82b8e8'},
+  holdBTC:{name:'Hold BTC · Quant',desc:'Контроль: исходные BTC',color:'#a6a0af'},
+  holdUSDT:{name:'Hold USDT · Quant',desc:'Контроль: начальная конвертация',color:'#80c6a5'},
+};
+function renderQuant(){
+  const root=$('quantContent'), q=state.quant;root.replaceChildren();
+  if(!q){set('quantSummary','Отдельная группа с одинаковым стартом.');root.append(el('p','empty','Математические стратегии появятся после первого раунда v0.14.'));return;}
+  if(q.version!=='quant-v1'||!Array.isArray(q.history)||!q.history.length||!Number.isFinite(q.initialUSDT))throw new Error('Неподдерживаемые данные Quant');
+  const keys=Object.keys(QUANT_AGENTS),last=q.history.at(-1),gaps=Math.max(0,last.slot-q.history[0].slot+1-q.history.length);
+  set('quantSummary',`Старт ${isoFmt(q.startedAt)} · ${sats(q.initialBTC)} sats / ${nfmt(q.initialUSDT,4)} USDT · ${q.history.length} раунд(ов) · пропущено слотов: ${gaps}`);
+  if(q.lastSlot!==state.lastSlot)root.append(el('p','notice','Последний раунд Quant пропущен; показано последнее сохранённое состояние.'));
+  const order=keys.slice().sort((a,b)=>last.stats[b].pnlBtcPct-last.stats[a].pnlBtcPct),grid=el('div','agent-grid');let prior,rank=1;
+  for(const [i,k] of order.entries()){
+    const a=QUANT_AGENTS[k],v=last.stats[k],d=last.decisions[k],o=last.outcomes[k];
+    if(i&&Math.abs(v.pnlBtcPct-prior)>1e-9)rank=i+1;prior=v.pnlBtcPct;
+    const card=el('article','panel agent');card.style.setProperty('--agent',a.color);
+    add(card,add(el('div','agent-top'),add(el('div','agent-name'),swatch(a.color),el('span','',a.name)),el('span','rank',`#${rank}`)),el('div','agent-desc',a.desc));
+    add(card,add(el('div','agent-equity',nfmt(v.equity,4)),el('small','',' USDT')));
+    const btc=el('span','',signed(v.pnlBtcPct)+' BTC'),usd=el('span','',signed(v.pnlPct)+' USDT');tint(btc,v.pnlBtcPct);tint(usd,v.pnlPct);card.append(add(el('div','agent-pnl mono'),btc,usd));
+    const holdings=Object.entries(v.positions).filter(([,qty])=>qty>1e-10).map(([sym,qty])=>`${cleanSymbol(sym)} ${nfmt(qty,8)}`).join(' · ');
+    add(card,add(el('div','agent-stats'),statLine('BTC-эквивалент',sats(v.equityBTC)+' sats'),statLine('USDT',nfmt(v.cash,4)),statLine('Позиции',holdings||'—'),statLine('Макс. просадка BTC',nfmt(v.maxDrawdownBtcPct,3)+'%'),statLine('Покупки / продажи',`${v.buys} / ${v.sells}`),statLine('Комиссии',nfmt(v.fees,4)+' USDT')));
+    card.append(add(el('div','decision-box'),actionChip(d.action,d.symbol),el('div','footnote',outcomeLabel(o.outcome)),el('p','',d.reason)));grid.append(card);
+  }
+  root.append(grid);
+  const chartPanel=el('div','panel'),legend=el('div','legend');chartPanel.style.marginTop='12px';
+  chartPanel.append(add(el('div','section-head'),el('h2','','Доходность Quant в BTC')));
+  for(const k of keys)legend.append(add(el('span','agent-name'),swatch(QUANT_AGENTS[k].color),el('span','',QUANT_AGENTS[k].name)));
+  const wrap=el('div','chart-wrap'), svg=svgEl('svg',{viewBox:'0 0 640 220',role:'img','aria-label':'Доходность математических стратегий в BTC'});
+  const values=[0,...q.history.flatMap(h=>keys.map(k=>h.stats[k].pnlBtcPct))];let lo=Math.min(...values),hi=Math.max(...values);const padding=Math.max(.05,(hi-lo)*.12);lo-=padding;hi+=padding;
+  const t0=Date.parse(q.startedAt),t1=Date.parse(last.at),x=t=>t1===t0?345:60+560*(t-t0)/(t1-t0),y=v=>190-165*(v-lo)/(hi-lo);
+  for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,yy=y(v);svg.append(svgEl('line',{x1:60,x2:620,y1:yy,y2:yy,stroke:'#30363e','stroke-dasharray':'3 5'}),svgEl('text',{x:54,y:yy+4,'text-anchor':'end',fill:'#929aa5','font-size':11},signed(v,2)));}
+  svg.append(svgEl('line',{x1:60,x2:620,y1:y(0),y2:y(0),stroke:'#78746b','stroke-dasharray':'4 4'}));
+  for(const k of keys){const color=QUANT_AGENTS[k].color,points=[[x(t0),y(0)],...q.history.map(h=>[x(Date.parse(h.at)),y(h.stats[k].pnlBtcPct)])];svg.append(svgEl('path',{d:points.map(([xx,yy],i)=>`${i?'L':'M'}${xx},${yy}`).join(' '),fill:'none',stroke:color,'stroke-width':2}),svgEl('circle',{cx:points.at(-1)[0],cy:points.at(-1)[1],r:3,fill:color}));}
+  svg.append(svgEl('text',{x:60,y:211,fill:'#929aa5','font-size':10},dateFmt(t0)));if(t1!==t0)svg.append(svgEl('text',{x:620,y:211,'text-anchor':'end',fill:'#929aa5','font-size':10},dateFmt(t1)));
+  wrap.append(svg);add(chartPanel,legend,wrap,el('p','footnote','График начинается с собственного старта группы Quant. Между сохранёнными снимками непрерывных наблюдений нет.'));root.append(chartPanel);
+  // Existing agents already have different holdings. Show only same-window returns, not a common leaderboard.
+  const firstIndex=state.history.findIndex(h=>h.slot===q.history[0].slot),lastMain=state.history.find(h=>h.slot===last.slot);
+  if(firstIndex>=0&&lastMain){const first=state.history[firstIndex],prev=state.history[firstIndex-1];const panel=el('div','panel');panel.style.marginTop='12px';panel.append(el('h2','','ИИ за тот же период · справочно'));
+    for(const k of ['baseline','withNews']){const prior=prev?.stats[k],start=prior?prior.cash+Object.entries(prior.positions).reduce((s,[sym,qty])=>s+qty*first.markets[sym].price,0):state.settings.initialBTC*first.markets.BTCUSDT.price,final=lastMain.stats[k].equity;if(start>0){const pct=(final/start-1)*100,btc=((final/lastMain.markets.BTCUSDT.price)/(start/first.markets.BTCUSDT.price)-1)*100;panel.append(statLine(AGENTS[k].name,`${signed(pct)} USDT · ${signed(btc)} BTC`));}}
+    panel.append(el('p','footnote','Окно совпадает, но ИИ вошли в него с уже существующими портфелями. Это не равный старт и не доказательство превосходства стратегии.'));root.append(panel);}
+  const panel=el('div','panel');panel.style.marginTop='12px';panel.append(el('h2','','Последние решения Quant'));
+  const table=el('table'),head=el('thead'),hr=el('tr');for(const label of ['Время / раунд','Участник','Действие','Объём USDT','Причина'])hr.append(el('th','',label));head.append(hr);table.append(head);const body=el('tbody');
+  for(const h of q.history.slice(-8).reverse())for(const k of keys){const d=h.decisions[k],o=h.outcomes[k],tr=el('tr');add(tr,el('td','mono',dateFmt(h.at)),el('td','',QUANT_AGENTS[k].name),add(el('td'),actionChip(d.action,d.symbol),el('div','market-meta',outcomeLabel(o.outcome))),el('td','',o.outcome==='simulated fill'?nfmt(o.valueUSDT,4):'—'),el('td','',d.reason));body.append(tr);}
+  table.append(body);panel.append(add(el('div','table-scroll'),table));root.append(panel);
+}
+
 refresh();

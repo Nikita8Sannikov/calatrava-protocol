@@ -1,0 +1,17 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {advanceQuant,quantDecision,quantSignals,validateQuant} from './quant.js';
+import {newPortfolio, symbols, INITIAL_BTC} from './tournament-core.js';
+import type {Markets,Rules} from './tournament-core.js';
+const at='2026-12-25T09:17:00Z', end=Date.parse('2026-12-25T09:15:00Z');
+const candle=(start:number,mode:'up'|'down'|'flat')=>Array.from({length:32},(_,i)=>{const c=start*(mode==='up'?1+i*.005:mode==='down'?1-i*.015:1);return [end-(32-i)*900000,c,c*1.001,c*.999,c,100];});
+function markets(mode:'up'|'down'|'flat'):Markets {return Object.fromEntries(symbols.map(s=>{const c=candle(s==='BTCUSDT'?50000:100,mode),price=c.at(-1)![4];return [s,{price,bid:price*.9999,ask:price*1.0001,candles:c}];})) as Markets;}
+const rules=Object.fromEntries(symbols.map(s=>[s,{basePrecision:'0.00000001',quotePrecision:'0.000001',minOrderAmt:'1'}])) as Rules;
+const cash=()=>{const p=newPortfolio(50000);p.positions.BTCUSDT=0;p.cash=55;return p;};
+test('momentum buys a closed 3h breakout, not an intrabar high',()=>{const m=markets('up');assert.equal(quantDecision('momentum',cash(),m,rules,at).action,'BUY');const flat=markets('flat');flat.BTCUSDT.candles.at(-1)![2]=100000;assert.equal(quantDecision('momentum',cash(),flat,rules,at).action,'HOLD');});
+test('mean reversion buys a falling oversold market and sells on recovery',()=>{const down=markets('down'),up=markets('up');assert.equal(quantDecision('meanReversion',cash(),down,rules,at).action,'BUY');assert.equal(quantDecision('meanReversion',newPortfolio(50000),up,rules,at).action,'SELL');});
+test('momentum sells below EMA21, mean reversion cannot buy without USDT',()=>{const m=markets('down'),p=newPortfolio(50000);assert.equal(quantDecision('momentum',p,m,rules,at).action,'SELL');assert.equal(quantDecision('meanReversion',p,m,rules,at).action,'HOLD');});
+test('no averaging into an executable existing position; screening does not mutate',()=>{const m=markets('down'),p=cash();p.positions.BTCUSDT=.0011;const before=structuredClone(p);const d=quantDecision('meanReversion',p,m,rules,at);assert.equal(d.action,'BUY');assert.notEqual(d.symbol,'BTCUSDT');assert.deepEqual(p,before);});
+test('minimum order restrictions prevent invalid purchases',()=>{const m=markets('up'),r=Object.fromEntries(symbols.map(s=>[s,{...rules[s],minOrderAmt:'100'}])) as Rules;assert.equal(quantDecision('momentum',cash(),m,r,at).action,'HOLD');});
+test('fresh cohort has independent balances, benchmarks and persisted start',()=>{const m=markets('up');let q=advanceQuant(undefined,m,rules,at,10);assert.equal(q.history.length,1);assert.equal(q.portfolios.holdBTC.positions.BTCUSDT,INITIAL_BTC);assert.equal(q.portfolios.holdBTC.fees,0);assert.equal(q.portfolios.holdUSDT.sells,1);assert.notEqual(q.portfolios.holdBTC,q.portfolios.momentum);const initial=q.initialUSDT;const serialized=JSON.parse(JSON.stringify(q));validateQuant(serialized,10);assert.throws(()=>advanceQuant(serialized,m,rules,at,10),/Duplicate/);q=advanceQuant(serialized,m,rules,at,11);assert.equal(q.history.length,2);assert.equal(q.initialUSDT,initial);assert.equal(q.portfolios.holdUSDT.sells,1);assert.equal(q.startedAt,at);validateQuant(q,12);assert.throws(()=>validateQuant(q,10),/Invalid/);assert.equal(serialized.history.length,1);});
+test('rejects unfinished candles and stale candles',()=>{assert.throws(()=>quantSignals(markets('up'),'2026-12-25T09:14:00Z'),/Unclosed/);assert.throws(()=>quantSignals(markets('up'),'2026-12-25T09:30:00Z'),/stale/);});
