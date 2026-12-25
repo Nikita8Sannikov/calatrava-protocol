@@ -7,37 +7,26 @@ import { quantSignals } from './quant.js';
 import { symbols, INITIAL_BTC, FEE, SLIPPAGE, newPortfolio, execute, equity, mark } from './tournament-core.js';
 import type { Markets, Portfolio, Rules, Symbol } from './tournament-core.js';
 import type { MultiDecision } from './ai.js';
+import { featuresFromClosedDays } from './regime-daily.js';
+import type { ClosedDay, Daily } from './regime-daily.js';
 const BAR=900_000, DAY=96*BAR, SIX=24*BAR;
 const names=['holdBTC','holdUSDT','priceEMA20','priceEMA50Band','crossEMA20_50','crossEMA50_200','volatilityEMA50','adaptiveFixed10','adaptivePct25'] as const;
 type Name=typeof names[number];
 type Regime='bull'|'bear'|'sideways'|'warmup';
-type Daily={close:number;ema20?:number;ema50?:number;ema200?:number;vol20?:number;days:number};
 const hold=(reason:string):MultiDecision=>({action:'HOLD',symbol:null,reason});
 const order=(action:'BUY'|'SELL',symbol:Symbol,reason:string):MultiDecision=>({action,symbol,reason});
 const round=(x:number)=>Number(x.toFixed(8));
 // Key is the first timestamp at which the entire UTC day is closed.
 // No partially completed daily candle is ever used by the regime decision.
 export function dailyFeatures(h:History):Map<number,Daily>{
-  const output=new Map<number,Daily>();
-  const closes:number[]=[],returns:number[]=[];
-  const periods=[20,50,200] as const;
-  const ema:Partial<Record<typeof periods[number],number>>={};
+  const closed:ClosedDay[]=[];
   const rows=h.BTCUSDT;
   for(let i=95;i<rows.length;i++){
     const t=rows[i][0]+BAR;
     if(t%DAY!==0||rows[i-95][0]!==t-DAY)continue;
-    const close=rows[i][4],prev=closes.at(-1);
-    if(prev!==undefined)returns.push(close/prev-1);
-    closes.push(close);
-    for(const n of periods){
-      if(closes.length===n)ema[n]=closes.slice(-n).reduce((a,b)=>a+b,0)/n;
-      else if(ema[n]!==undefined)ema[n]=ema[n]!+2/(n+1)*(close-ema[n]!);
-    }
-    const rr=returns.slice(-20),avg=rr.reduce((a,b)=>a+b,0)/Math.max(1,rr.length);
-    const vol20=rr.length===20?Math.sqrt(rr.reduce((a,b)=>a+(b-avg)**2,0)/20):undefined;
-    output.set(t,{close,ema20:ema[20],ema50:ema[50],ema200:ema[200],vol20,days:closes.length});
+    closed.push({at:t,close:rows[i][4]});
   }
-  return output;
+  return featuresFromClosedDays(closed);
 }
 export function marketRegime(d:Daily|undefined):Regime{
   if(d?.ema20===undefined||d.ema50===undefined)return 'warmup';
