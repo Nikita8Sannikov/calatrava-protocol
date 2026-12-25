@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {advanceHybrid,hybridDue,validateHybrid,previewTrade,parseHybridVerdict} from './hybrid.js';
+import {advanceHybrid,hybridDue,validateHybrid,previewTrade,parseHybridVerdict,hybridResponseFormat,parseHybridResponse} from './hybrid.js';
 import {newPortfolio,symbols,INITIAL_BTC,execute} from './tournament-core.js';
 import type {Markets,Rules} from './tournament-core.js';
 import type {NewsContext} from './ai.js';
@@ -21,3 +21,30 @@ test('API failure skips paired entries; errors preserved',async()=>{const next=a
 test('main failure blocks new LLM requests and entries',async()=>{const next=await advanceHybrid(await first(),markets('up'),rules,news,at,106,never,true);assert.equal(next.history.at(-1)!.audit.calls,0);assert.equal(next.portfolios.hybrid.buys,0);assert.equal(next.portfolios.momentum.buys,0);});
 test('strict verdict rejects nonexistent facts and contradictory reason codes',()=>{assert.throws(()=>parseHybridVerdict({approve:true,reasonCode:'risk',evidence:['a']},{a:'a'}),/verdict/);assert.throws(()=>parseHybridVerdict({approve:true,reasonCode:'supported',evidence:['fake']},{a:'a'}),/evidence/);assert.deepEqual(parseHybridVerdict({approve:true,reasonCode:'supported',evidence:['a'],action:'SELL'},{a:'a'}),{approve:true,reasonCode:'supported',evidence:['a']});});
 test('resume preserves interval, earlier cohorts have priority',async()=>{const q=await first();assert.equal(hybridDue(q,105),false);assert.equal(hybridDue(q,106,true),false);assert.equal(hybridDue(q,106),true);await assert.rejects(()=>advanceHybrid(q,markets('flat'),rules,news,at,105,never),/Duplicate/);assert.throws(()=>validateHybrid(q,99),/Invalid/);});
+
+test('strict Groq schema constrains reason and exact evidence to current facts',()=>{
+ const f={'BTCUSDT.rsi':'RSI14=100','candidate.cash':'cash after trade'};
+ const format=hybridResponseFormat(f),schema=format.json_schema.schema;
+ assert.equal(format.type,'json_schema');assert.equal(format.json_schema.strict,true);
+ assert.deepEqual(schema.properties.evidence.enum,Object.keys(f));
+ assert.deepEqual(schema.properties.reasonCode.enum,['supported','conflicting','uncertain','costs','risk']);
+ assert.deepEqual(schema.required,['reasonCode','evidence']);assert.equal(schema.additionalProperties,false);
+ assert.throws(()=>hybridResponseFormat({}),/No facts/);
+});
+test('wire verdict derives approval and preserves internal audit shape',()=>{
+ const f={a:'fact'};
+ assert.deepEqual(parseHybridResponse({reasonCode:'supported',evidence:'a'},f),{approve:true,reasonCode:'supported',evidence:['a']});
+ assert.deepEqual(parseHybridResponse({reasonCode:'risk',evidence:'a'},f),{approve:false,reasonCode:'risk',evidence:['a']});
+ assert.throws(()=>parseHybridResponse({reasonCode:'supported',evidence:'made up'},f),/evidence/);
+ assert.throws(()=>parseHybridResponse({reasonCode:'unknown',evidence:'a'},f),/verdict/);
+ assert.throws(()=>parseHybridResponse({reasonCode:'risk',evidence:'a',approve:true},f),/fields/);
+ assert.throws(()=>parseHybridResponse({reasonCode:'supported',evidence:['a']},f),/fields/);
+});
+test('strict wire verdict integrates with entry review and veto leaves control intact',async()=>{
+ const q=await first();const next=await advanceHybrid(q,markets('up'),rules,news,at,106,async data=>{
+   const facts=(data as {facts:Record<string,string>}).facts;
+   return parseHybridResponse({reasonCode:'risk',evidence:'candidate.exposure'},facts);
+ });
+ const h=next.history.at(-1)!;assert.deepEqual(h.audit.errors,[]);assert.equal(h.audit.calls,1);
+ assert.equal(h.audit.verdict?.approve,false);assert.equal(h.decisions.hybrid.action,'HOLD');assert.equal(h.decisions.momentum.action,'BUY');
+});
