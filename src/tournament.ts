@@ -17,10 +17,12 @@ import { advanceCompetitive, competitiveDue, validateCompetitive } from './compe
 import type { CompetitiveState } from './competitive.js';
 import { advanceHybrid, hybridDue, validateHybrid } from './hybrid.js';
 import type { HybridState } from './hybrid.js';
+import { advanceRegime, validateRegime, regimeNames } from './regime-live.js';
+import type { RegimeState } from './regime-live.js';
 
 type Settings = { marketSource: 'bybit' | 'kraken'; provider: string; model: string; intervalMinutes: number; durationMs: number; initialBTC: number; stake: number; fee: number; slippage: number; version: 'tournament-btc-v2' };
 type Step = { slot: number; at: string; markets: Markets; news: NewsContext; decisions: Record<string, MultiDecision>; outcomes: Record<string, unknown>; errors: string[]; stats: Record<Name, ReturnType<typeof stats>> };
-type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[]; quant?: QuantState; hedge?: HedgeState; competitive?: CompetitiveState; hybrid?: HybridState };
+type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[]; quant?: QuantState; hedge?: HedgeState; competitive?: CompetitiveState; hybrid?: HybridState; regime?: RegimeState };
 function stats(p: Portfolio, markets: Markets, initialUSDT: number) {
   const value = mark(p, markets);
   const equityBTC = value / markets.BTCUSDT.price;
@@ -48,6 +50,7 @@ async function load(path: string, settings: Settings): Promise<State | null> {
   if (state.hedge !== undefined) validateHedge(state.hedge, state.lastSlot);
   if (state.competitive !== undefined) validateCompetitive(state.competitive, state.lastSlot);
   if (state.hybrid !== undefined) validateHybrid(state.hybrid, state.lastSlot);
+  if (state.regime !== undefined) validateRegime(state.regime, state.lastSlot);
   return state;
 }
 async function main() {
@@ -82,6 +85,12 @@ async function main() {
     const current = state;
     if (!state.startedAt) state.startedAt = Date.parse(at);
     for (const n of names) mark(state.portfolios[n], markets);
+    const cloud = provider === 'groq' && marketSource === 'kraken' && intervalMinutes === 60;
+    // Independent paper portfolios: start daily OHLC fetching alongside inference.
+    // Capture failure immediately so it cannot interrupt the existing cohorts.
+    const regimePending = cloud ? advanceRegime(state.regime, markets, rules, at, slot).then(
+      value => ({ value }), error => ({ error }),
+    ) : null;
     const agents = ['baseline', 'withNews'] as const;
     const responses = await Promise.allSettled(agents.map(n => {
       const p = current.portfolios[n];
@@ -110,7 +119,6 @@ async function main() {
     catch (error) { errors.push(`quant: ${String(error).slice(0, 300)}`); }
     // New cohort is restricted to the hourly Groq/Kraken cloud tournament.
     // It uses the same fetched snapshot and never changes the original portfolios.
-    const cloud = provider === 'groq' && marketSource === 'kraken' && intervalMinutes === 60;
     const hedgeScheduled = cloud && hedgeDue(state.hedge, slot);
     if (hedgeScheduled) {
       try {
@@ -136,6 +144,15 @@ async function main() {
         for (const error of h.audit.errors) errors.push(`hybrid: ${error}`);
         console.log('Hybrid cohort:', JSON.stringify({startedAt:state.hybrid.startedAt,steps:state.hybrid.history.length,audit:h.audit,decisions:h.decisions,stats:h.stats}));
       } catch(error) { errors.push(`hybrid: ${String(error).slice(0,300)}`); }
+    }
+    if (regimePending) {
+      const result = await regimePending;
+      if ('value' in result) {
+        state.regime = result.value;
+        const q = state.regime, h = q.history.at(-1)!;
+        console.log('Regime cohort:', JSON.stringify({startedAt:q.startedAt,steps:q.history.length,decisionDay:h.decisionDay,decisionDelayMinutes:h.decisionDelayMinutes,missedDays:h.missedDays,signal:h.signal,decisions:h.decisions,outcomes:h.outcomes,stats:h.stats}));
+        console.table(regimeNames.map(n => ({name:n,equity:h.stats[n].equity.toFixed(4),pnlUSDT:h.stats[n].pnlPct.toFixed(3),pnlBTC:h.stats[n].pnlBtcPct.toFixed(3),drawdownPct:h.stats[n].maxDrawdownPct.toFixed(3),buys:h.stats[n].buys,sells:h.stats[n].sells})));
+      } else errors.push(`regime: ${String(result.error).slice(0,300)}`);
     }
     state.lastSlot = slot;
     state.history.push({ slot, at, markets, news, decisions, outcomes, errors, stats: report });

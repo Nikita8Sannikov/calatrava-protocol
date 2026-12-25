@@ -59,3 +59,18 @@ export async function getKrakenDailyCloses(now = Date.now()): Promise<ClosedDay[
   if (!response.ok) throw new Error(`Kraken daily OHLC HTTP ${response.status}`);
   return parseKrakenDaily(await response.json(), now);
 }
+
+// Hysteresis: inside a band, preserve the previous target instead of churning.
+export function targetFor(n:string,d:Daily|undefined,previous:boolean):boolean|undefined{
+  if(!d)return undefined;
+  let x:number,band=0;
+  switch(n){
+    case 'priceEMA20':if(d.ema20===undefined)return undefined;x=d.close/d.ema20-1;break;
+    case 'priceEMA50Band':if(d.ema50===undefined)return undefined;x=d.close/d.ema50-1;band=.02;break;
+    case 'crossEMA20_50':if(d.ema20===undefined||d.ema50===undefined)return undefined;x=d.ema20/d.ema50-1;break;
+    case 'crossEMA50_200':if(d.ema50===undefined||d.ema200===undefined)return undefined;x=d.ema50/d.ema200-1;break;
+    case 'volatilityEMA50':if(d.ema50===undefined||d.vol20===undefined)return undefined;x=d.close/d.ema50-1;band=Math.max(.01,d.vol20);break;
+    default:throw new Error('Not a timing strategy');
+  }
+  return x>band?true:x< -band?false:previous;
+}

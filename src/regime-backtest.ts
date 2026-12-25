@@ -7,7 +7,7 @@ import { quantSignals } from './quant.js';
 import { symbols, INITIAL_BTC, FEE, SLIPPAGE, newPortfolio, execute, equity, mark } from './tournament-core.js';
 import type { Markets, Portfolio, Rules, Symbol } from './tournament-core.js';
 import type { MultiDecision } from './ai.js';
-import { featuresFromClosedDays } from './regime-daily.js';
+import { featuresFromClosedDays, targetFor } from './regime-daily.js';
 import type { ClosedDay, Daily } from './regime-daily.js';
 const BAR=900_000, DAY=96*BAR, SIX=24*BAR;
 const names=['holdBTC','holdUSDT','priceEMA20','priceEMA50Band','crossEMA20_50','crossEMA50_200','volatilityEMA50','adaptiveFixed10','adaptivePct25'] as const;
@@ -33,20 +33,7 @@ export function marketRegime(d:Daily|undefined):Regime{
   const gap=d.ema20/d.ema50-1;
   return gap>.01?'bull':gap<-.01?'bear':'sideways';
 }
-// Hysteresis: inside a band, preserve the previous target instead of churning.
-export function targetFor(n:Name,d:Daily|undefined,previous:boolean):boolean|undefined{
-  if(!d)return undefined;
-  let x:number,band=0;
-  switch(n){
-    case 'priceEMA20':if(d.ema20===undefined)return undefined;x=d.close/d.ema20-1;break;
-    case 'priceEMA50Band':if(d.ema50===undefined)return undefined;x=d.close/d.ema50-1;band=.02;break;
-    case 'crossEMA20_50':if(d.ema20===undefined||d.ema50===undefined)return undefined;x=d.ema20/d.ema50-1;break;
-    case 'crossEMA50_200':if(d.ema50===undefined||d.ema200===undefined)return undefined;x=d.ema50/d.ema200-1;break;
-    case 'volatilityEMA50':if(d.ema50===undefined||d.vol20===undefined)return undefined;x=d.close/d.ema50-1;band=Math.max(.01,d.vol20);break;
-    default:throw new Error('Not a timing strategy');
-  }
-  return x>band?true:x< -band?false:previous;
-}
+export { targetFor } from './regime-daily.js';
 function executable(p:Portfolio,d:MultiDecision,m:Markets,r:Rules,at:string,budget:number){
   return execute(structuredClone(p),d,m,r,at,budget).outcome==='simulated fill';
 }
