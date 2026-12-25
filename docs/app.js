@@ -122,7 +122,7 @@ function renderHistory(){const root=$('history'),all=historyRows(),a=$('agentFil
   if(!rows.length){const tr=el('tr'),td=el('td','empty','Нет событий по выбранному фильтру.');td.colSpan=5;tr.append(td);root.append(tr);}set('historyShown',`Показано ${Math.min(limit,rows.length)} / ${rows.length}`);$('more').hidden=rows.length<=limit;
 }
 function renderSettings(){const s=state.settings,h=state.history,last=h.at(-1),root=$('settings');const entries=[['Модель',`${s.provider} / ${s.model}`],['Рынок',s.marketSource],['Интервал',`${s.intervalMinutes} мин`],['Длительность',`${nfmt(s.durationMs/86400000,0)} дней`],['Начало',isoFmt(state.startedAt)],['Плановое окончание',isoFmt(state.startedAt+s.durationMs)],['Лимит покупки',`${nfmt(s.stake,2)} USDT`],['Комиссия',`${nfmt(s.fee*100,2)}%`],['Проскальзывание',`${nfmt(s.slippage*100,2)}% + bid/ask`],['Версия симулятора',s.version],['Начальная цена BTC',`${nfmt(state.initialBTCPrice,2)} USDT`],['Последний слот',String(last.slot)]];root.replaceChildren(...entries.map(([k,v])=>add(el('div','system-item'),el('span','',k),el('strong','',v??'—'))));const errors=h.flatMap(x=>(x.errors||[]).map(e=>({at:x.at,error:e}))).slice(-5).reverse(),box=$('errorList');box.hidden=!errors.length;box.replaceChildren(el('strong','','Последние ошибки API'));for(const e of errors)box.append(el('p','',`${dateFmt(e.at)} — ${e.error}`));}
-function render(){ $('dashboard').hidden=false;renderMetrics();renderLegend();renderChart();renderAgents();renderMarkets();renderNews();renderHistory();renderSettings();try{renderQuant();}catch(error){$('quantContent').replaceChildren(el('p','notice','Quant: '+error.message));}try{renderHedge();}catch(error){$('hedgeContent').replaceChildren(el('p','notice','Hedge: '+error.message));}try{renderCompetitive();}catch(error){$('competitiveContent').replaceChildren(el('p','notice','Competitive: '+error.message));} }
+function render(){ $('dashboard').hidden=false;renderMetrics();renderLegend();renderChart();renderAgents();renderMarkets();renderNews();renderHistory();renderSettings();try{renderQuant();}catch(error){$('quantContent').replaceChildren(el('p','notice','Quant: '+error.message));}try{renderHedge();}catch(error){$('hedgeContent').replaceChildren(el('p','notice','Hedge: '+error.message));}try{renderCompetitive();}catch(error){$('competitiveContent').replaceChildren(el('p','notice','Competitive: '+error.message));}try{renderHybrid();}catch(error){$('hybridContent').replaceChildren(el('p','notice','Hybrid: '+error.message));} }
 for(const k of KEYS){const option=el('option','',AGENTS[k].name);option.value=k;$('agentFilter').append(option);}
 $('refresh').addEventListener('click',refresh);
 $('loadFile').addEventListener('click',()=>$('fileInput').click());
@@ -292,6 +292,64 @@ function renderCompetitive(){
     for(const k of ['independent','competitive']){const d=h.decisions[k],o=h.outcomes[k],raw=a[k];line(COMPETITIVE_AGENTS[k].name+' · решение',raw?`${raw.action} ${cleanSymbol(raw.symbol)} — ${raw.reason}`:'—');line('Факты',(raw?.evidence||[]).map(key=>`${key}: ${a.facts?.[key]||'—'}`).join(' · '));line('Исполнение',`${d.action} ${cleanSymbol(d.symbol)} · ${outcomeLabel(o.outcome)} · ${d.reason}`);}
     if(a.errors?.length)line('Ошибки',a.errors.join(' · '));auditPanel.append(detail);
   }
+  root.append(auditPanel);
+}
+
+const HYBRID_AGENTS={
+  momentum:{name:'Momentum · Control',desc:'Математика · вход и выход',color:'#8aade2'},
+  hybrid:{name:'Hybrid AI',desc:'Momentum · ИИ проверяет только вход',color:'#c7a2e0'},
+  holdBTC:{name:'Hold BTC · Hybrid',desc:'Контроль: исходные BTC',color:'#e2ae62'},
+  holdUSDT:{name:'Hold USDT · Hybrid',desc:'Контроль: начальная конвертация',color:'#80c6a5'},
+};
+function renderHybrid(){
+  const root=$('hybridContent'), q=state.hybrid;root.replaceChildren();
+  if(!q){set('hybridSummary','Отдельная группа с одинаковым стартом.');root.append(el('p','empty','Участники появятся после первого раунда v0.17.'));return;}
+  if(q.version!=='hybrid-v1'||!Array.isArray(q.history)||!q.history.length||!Number.isFinite(q.initialUSDT))throw new Error('Неподдерживаемые данные Hybrid');
+  const keys=Object.keys(HYBRID_AGENTS),last=q.history.at(-1),gaps=Math.max(0,Math.floor((last.slot-q.history[0].slot)/6)+1-q.history.length);
+  set('hybridSummary',`Старт ${isoFmt(q.startedAt)} · ${sats(q.initialBTC)} sats / ${nfmt(q.initialUSDT,4)} USDT · ${q.history.length} раунд(ов) · раз в 6 часовых слота · минимум пропущено: ${gaps}`);
+  root.append(el('p','footnote',`Последний снимок ${isoFmt(last.at)}. Следующее решение не раньше ${isoFmt((q.lastSlot+6)*3600000)}. Окончание вместе с основным экспериментом.`));
+  if(state.lastSlot-q.lastSlot>=6)root.append(el('p','notice','Очередной раунд Hybrid ещё не сохранён (Hedge и Competitive имеют приоритет).'));
+  for(const h of q.history)for(const k of keys){if(!h.stats?.[k]||!Number.isFinite(h.stats[k].pnlBtcPct)||!h.decisions?.[k]||!h.outcomes?.[k])throw new Error('Некорректный раунд Hybrid');}
+  const order=keys.slice().sort((a,b)=>last.stats[b].pnlBtcPct-last.stats[a].pnlBtcPct),grid=el('div','agent-grid');let prior,rank=1;
+  for(const [i,k] of order.entries()){
+    const a=HYBRID_AGENTS[k],v=last.stats[k],d=last.decisions[k],o=last.outcomes[k];
+    if(i&&Math.abs(v.pnlBtcPct-prior)>1e-9)rank=i+1;prior=v.pnlBtcPct;
+    const card=el('article','panel agent');card.style.setProperty('--agent',a.color);
+    add(card,add(el('div','agent-top'),add(el('div','agent-name'),swatch(a.color),el('span','',a.name)),el('span','rank',`#${rank}`)),el('div','agent-desc',a.desc));
+    add(card,add(el('div','agent-equity',nfmt(v.equity,4)),el('small','',' USDT')));
+    const btc=el('span','',signed(v.pnlBtcPct)+' BTC'),usd=el('span','',signed(v.pnlPct)+' USDT');tint(btc,v.pnlBtcPct);tint(usd,v.pnlPct);card.append(add(el('div','agent-pnl mono'),btc,usd));
+    const holdings=Object.entries(v.positions).filter(([,qty])=>qty>1e-10).map(([sym,qty])=>`${cleanSymbol(sym)} ${nfmt(qty,8)}`).join(' · ');
+    add(card,add(el('div','agent-stats'),statLine('BTC-эквивалент',sats(v.equityBTC)+' sats'),statLine('USDT',nfmt(v.cash,4)),statLine('Позиции',holdings||'—'),statLine('Макс. просадка BTC',nfmt(v.maxDrawdownBtcPct,3)+'%'),statLine('Покупки / продажи',`${v.buys} / ${v.sells}`),statLine('Комиссии',nfmt(v.fees,4)+' USDT')));
+    card.append(add(el('div','decision-box'),actionChip(d.action,d.symbol),el('div','footnote',outcomeLabel(o.outcome)),el('p','',d.reason)));grid.append(card);
+  }
+  root.append(grid);
+  const chartPanel=el('div','panel'),legend=el('div','legend');chartPanel.style.marginTop='12px';
+  chartPanel.append(add(el('div','section-head'),el('h2','','Доходность Hybrid в BTC')));
+  for(const k of keys)legend.append(add(el('span','agent-name'),swatch(HYBRID_AGENTS[k].color),el('span','',HYBRID_AGENTS[k].name)));
+  const wrap=el('div','chart-wrap'), svg=svgEl('svg',{viewBox:'0 0 640 220',role:'img','aria-label':'Доходность гибридных и контрольных участников в BTC'});
+  const values=[0,...q.history.flatMap(h=>keys.map(k=>h.stats[k].pnlBtcPct))];let lo=Math.min(...values),hi=Math.max(...values);const padding=Math.max(.05,(hi-lo)*.12);lo-=padding;hi+=padding;
+  const t0=Date.parse(q.startedAt),t1=Date.parse(last.at),x=t=>t1===t0?345:60+560*(t-t0)/(t1-t0),y=v=>190-165*(v-lo)/(hi-lo);
+  for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,yy=y(v);svg.append(svgEl('line',{x1:60,x2:620,y1:yy,y2:yy,stroke:'#30363e','stroke-dasharray':'3 5'}),svgEl('text',{x:54,y:yy+4,'text-anchor':'end',fill:'#929aa5','font-size':11},signed(v,2)));}
+  svg.append(svgEl('line',{x1:60,x2:620,y1:y(0),y2:y(0),stroke:'#78746b','stroke-dasharray':'4 4'}));
+  for(const k of keys){const color=HYBRID_AGENTS[k].color,points=[[x(t0),y(0)],...q.history.map(h=>[x(Date.parse(h.at)),y(h.stats[k].pnlBtcPct)])];svg.append(svgEl('path',{d:points.map(([xx,yy],i)=>`${i?'L':'M'}${xx},${yy}`).join(' '),fill:'none',stroke:color,'stroke-width':2}),svgEl('circle',{cx:points.at(-1)[0],cy:points.at(-1)[1],r:3,fill:color}));}
+  svg.append(svgEl('text',{x:60,y:211,fill:'#929aa5','font-size':10},dateFmt(t0)));if(t1!==t0)svg.append(svgEl('text',{x:620,y:211,'text-anchor':'end',fill:'#929aa5','font-size':10},dateFmt(t1)));
+  wrap.append(svg);add(chartPanel,legend,wrap,el('p','footnote','График начинается с собственного старта группы Hybrid. Между сохранёнными снимками непрерывных наблюдений нет.'));root.append(chartPanel);
+  const auditPanel=el('div','panel');auditPanel.style.marginTop='12px';
+  auditPanel.append(el('h2','','Hybrid · журнал проверки сигналов'));
+  const calls=q.history.reduce((sum,h)=>sum+(h.audit?.calls||0),0), requests=q.history.reduce((sum,h)=>sum+(h.audit?.requests?.length||0),0), vetos=q.history.filter(h=>h.audit?.verdict?.approve===false).length;
+  auditPanel.append(el('p','footnote',`Проверок LLM: ${calls} · HTTP-попыток: ${requests} · вето: ${vetos} · раундов с ошибками: ${q.history.filter(h=>h.audit?.errors?.length).length}. Без сигнала и на выходе запросы не нужны. Приоритет прежним группам.`));
+  for(const h of q.history.slice(-8).reverse()){
+    const a=h.audit||{},detail=el('details','decision-box');detail.open=h===last;
+    const modes={'no-signal':'Нет сигнала входа','automatic-exit':'Автоматический выход','review':'Проверка входа','paired-skip':'Пропуск входов из-за ошибки'};
+    detail.append(el('summary','',`${isoFmt(h.at)} · ${modes[a.mode]||'—'} · ${a.calls||0} LLM`));
+    const line=(title,text)=>{const item=el('div','decision-box');add(item,el('strong','',title),el('p','',text||'—'));detail.append(item);};
+    const d=a.candidate;line('Математический кандидат Hybrid',d?`${d.action} ${cleanSymbol(d.symbol)} — ${d.reason}`:'—');
+    for(const k of ['momentum','hybrid']){const v=a.previews?.[k];if(!v)continue;line(HYBRID_AGENTS[k].name+' · расчёт сделки',`${v.action} ${cleanSymbol(v.symbol)} ${nfmt(v.quantity,8)} @ ${nfmt(v.executionPrice,5)} · USDT ${nfmt(v.before.cash,4)} → ${nfmt(v.after.cash,4)} · комиссия ${nfmt(v.feeUSDT,4)} · проскальзывание ${nfmt(v.slippageUSDT,4)} · доступные покупки после сделки: ${v.after.affordableBuySymbols.map(cleanSymbol).join(', ')||'нет'}`);line('Изменение оценки при исполнении / сценарий −1% цены актива',`${nfmt(v.markChangeUSDT,4)} / ${nfmt(v.selectedAssetDownOnePctUSDT,4)} USDT · не прогноз`);}
+    if(a.verdict){line('Вердикт ИИ',`${a.verdict.approve?'APPROVE':'VETO'} · ${a.verdict.reasonCode}`);line('Факты',a.verdict.evidence.map(key=>`${key}: ${a.facts?.[key]||'—'}`).join(' · '));}
+    for(const k of ['momentum','hybrid']){const d=h.decisions[k],o=h.outcomes[k];line(HYBRID_AGENTS[k].name+' · исполнение',`${d.action} ${cleanSymbol(d.symbol)} · ${outcomeLabel(o.outcome)} · ${d.reason}`);}
+    if(a.errors?.length)line('Ошибки',a.errors.join(' · '));auditPanel.append(detail);
+  }
+  auditPanel.append(el('p','footnote','ИИ не рассчитывает суммы и не меняет сделку. Ссылки на факты и код причины проверяются, но это не доказывает правильность оценки контекста. Просадки наблюдаются только в сохранённых раундах; группы с разными датами старта не объединены.'));
   root.append(auditPanel);
 }
 

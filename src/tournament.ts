@@ -15,10 +15,12 @@ import { advanceHedge, hedgeDue, validateHedge } from './hedge.js';
 import type { HedgeState } from './hedge.js';
 import { advanceCompetitive, competitiveDue, validateCompetitive } from './competitive.js';
 import type { CompetitiveState } from './competitive.js';
+import { advanceHybrid, hybridDue, validateHybrid } from './hybrid.js';
+import type { HybridState } from './hybrid.js';
 
 type Settings = { marketSource: 'bybit' | 'kraken'; provider: string; model: string; intervalMinutes: number; durationMs: number; initialBTC: number; stake: number; fee: number; slippage: number; version: 'tournament-btc-v2' };
 type Step = { slot: number; at: string; markets: Markets; news: NewsContext; decisions: Record<string, MultiDecision>; outcomes: Record<string, unknown>; errors: string[]; stats: Record<Name, ReturnType<typeof stats>> };
-type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[]; quant?: QuantState; hedge?: HedgeState; competitive?: CompetitiveState };
+type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[]; quant?: QuantState; hedge?: HedgeState; competitive?: CompetitiveState; hybrid?: HybridState };
 function stats(p: Portfolio, markets: Markets, initialUSDT: number) {
   const value = mark(p, markets);
   const equityBTC = value / markets.BTCUSDT.price;
@@ -45,6 +47,7 @@ async function load(path: string, settings: Settings): Promise<State | null> {
   if (state.quant !== undefined) validateQuant(state.quant, state.lastSlot);
   if (state.hedge !== undefined) validateHedge(state.hedge, state.lastSlot);
   if (state.competitive !== undefined) validateCompetitive(state.competitive, state.lastSlot);
+  if (state.hybrid !== undefined) validateHybrid(state.hybrid, state.lastSlot);
   return state;
 }
 async function main() {
@@ -117,13 +120,22 @@ async function main() {
         console.log('Hedge cohort:', JSON.stringify({startedAt:state.hedge.startedAt,steps:state.hedge.history.length,audit:h.audit,decisions:h.decisions,stats:h.stats}));
       } catch (error) { errors.push(`hedge: ${String(error).slice(0, 300)}`); }
     }
-    if (cloud && competitiveDue(state.competitive, slot, hedgeScheduled)) {
+    const competitiveScheduled = cloud && competitiveDue(state.competitive, slot, hedgeScheduled);
+    if (competitiveScheduled) {
       try {
         state.competitive = await advanceCompetitive(state.competitive, markets, rules, news, at, slot, undefined, responses.some(r => r.status === 'rejected'));
         const c = state.competitive.history.at(-1)!;
         for (const error of c.audit.errors) errors.push(`competitive: ${error}`);
         console.log('Competitive cohort:', JSON.stringify({startedAt:state.competitive.startedAt,steps:state.competitive.history.length,audit:c.audit,decisions:c.decisions,stats:c.stats}));
       } catch(error) { errors.push(`competitive: ${String(error).slice(0,300)}`); }
+    }
+    if (cloud && hybridDue(state.hybrid, slot, hedgeScheduled || competitiveScheduled)) {
+      try {
+        state.hybrid = await advanceHybrid(state.hybrid, markets, rules, news, at, slot, undefined, responses.some(r => r.status === 'rejected'));
+        const h = state.hybrid.history.at(-1)!;
+        for (const error of h.audit.errors) errors.push(`hybrid: ${error}`);
+        console.log('Hybrid cohort:', JSON.stringify({startedAt:state.hybrid.startedAt,steps:state.hybrid.history.length,audit:h.audit,decisions:h.decisions,stats:h.stats}));
+      } catch(error) { errors.push(`hybrid: ${String(error).slice(0,300)}`); }
     }
     state.lastSlot = slot;
     state.history.push({ slot, at, markets, news, decisions, outcomes, errors, stats: report });
