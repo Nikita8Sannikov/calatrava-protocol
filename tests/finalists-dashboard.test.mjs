@@ -12,7 +12,7 @@ test('independent finalists lifecycle appears, refreshes, reports stale and loca
   const card=()=>nodes.lifecycleContent.children[0].children[7];
   assert.match(card().children[0].textContent,/Ожидает запуска/);
   ctx.calatravaFinalists={status:'ok',state:{startedAt:start,durationMs:365*86400000,history:[[1,start]]}};handler();
-  assert.match(card().children[0].textContent,/Работает/);assert.equal(nodes.lifecycleContent.children[0].children.length,8);
+  assert.match(card().children[0].textContent,/Работает/);assert.equal(nodes.lifecycleContent.children[0].children.length,9);
   ctx.calatravaFinalists.status='error';handler();assert.match(card().children[0].textContent,/Снимок устарел/);
   ctx.localMode=true;handler();assert.match(card().children[0].textContent,/Отдельный облачный файл/);
 });

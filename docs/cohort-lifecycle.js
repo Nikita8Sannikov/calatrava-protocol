@@ -22,7 +22,11 @@
     const statusText=localMode?'Отдельный облачный файл':!q?(snapshot?.status==='error'?'Ошибка загрузки':'Ожидает запуска'):Date.now()>=deadline?'Завершён':snapshot?.status==='error'||Date.now()-last>30*60000?'Снимок устарел':'Работает';
     const finalistCard=el('div','decision-box');
     add(finalistCard,el('strong','','Finalists · '+statusText),statLine('Старт',isoFmt(q?.startedAt)),statLine('Окончание',isoFmt(deadline)),statLine('Последний снимок',isoFmt(last)),statLine('Срок','365 дн. · 15 мин'));
-    rows.append(finalistCard);root.append(rows);
+    rows.append(finalistCard);
+    const u=globalThis.calatravaUsdAI, uq=localMode?null:u?.state, uLast=uq?.history?.at(-1)?.at, uEnd=uq?uq.startedAt+uq.config.duration:NaN;
+    const gate=Math.max(...['main','hedge','competitive','hybrid'].map(info).filter(x=>Number.isFinite(x.start)&&Number.isFinite(x.end)).map(x=>x.end));
+    const uStatus=localMode?'Отдельный облачный файл':!uq?(u?.status==='error'?'Ошибка загрузки':Date.now()<gate?'Ожидает окончания старых ИИ':'Ожидает первого запуска'):Date.now()>=uEnd?'Завершён':u?.status==='error'||Date.now()-uLast>12*3600000?'Снимок устарел':'Работает';
+    const usdCard=el('div','decision-box');add(usdCard,el('strong','','USD-first AI · '+uStatus),statLine('Не ранее',isoFmt(gate)),statLine('Старт',isoFmt(uq?.startedAt)),statLine('Окончание',isoFmt(uEnd)),statLine('Последний снимок',isoFmt(uLast)),statLine('Срок','30 дн. · 6 ч'));rows.append(usdCard);root.append(rows);
     if(state.lifecycle?.recentErrors?.length){const detail=el('details','decision-box');detail.append(el('summary','','Последние ошибки планировщика'));for(const e of state.lifecycle.recentErrors.slice(-8).reverse())detail.append(el('p','footnote',`${isoFmt(e.at)} · ${e.errors.join(' · ')}`));root.append(detail);}
     root.append(el('p','footnote','После окончания группы её капитал и последний снимок фиксируются. Не выполняется принудительная продажа. Окончательная оценка берётся из последнего доступного снимка до срока, а не из будущей цены.'));
     if(!state.lifecycle)return;
@@ -40,11 +44,11 @@
   const originalHealth=health;
   health=function(...args){const result=originalHealth.apply(this,args);if(!state?.lifecycle||localMode||failed)return result;
     const active=keys.map(info).filter(x=>x.active), pending=keys.map(info).some(x=>x.status==='Ожидает запуска');
-    if(!active.length&&!pending){status('Основной планировщик завершён','idle');notice('Группы основного планировщика завершены. Finalists имеет отдельное расписание и срок.');}
+    if(!active.length&&!pending){status('Основной планировщик завершён','idle');notice('Группы основного планировщика завершены. Finalists и USD-first AI имеют отдельное расписание и сроки.');}
     else if(Date.now()-Date.parse(state.lifecycle.lastAt)>2*state.settings.intervalMinutes*60000){status('Данные устарели','error');notice(`Последний шаг планировщика ${isoFmt(state.lifecycle.lastAt)}. Проверь GitHub Actions.`,'error');}
     else {status('Данные получены','ok');notice(info('main').active?'':'Основной турнир завершён. Остальные активные группы продолжают работу.');}
     return result;
   };
-  document.addEventListener('calatrava-finalists-update',()=>{if(state)renderLifecycle();});
+  for(const event of ['calatrava-finalists-update','calatrava-usd-ai-update'])document.addEventListener(event,()=>{if(state)renderLifecycle();});
   if(state){renderLifecycle();health();}
 })();

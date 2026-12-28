@@ -1,0 +1,67 @@
+name: Calatrava USD-first AI
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 0,6,12,18 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: calatrava-tournament
+  cancel-in-progress: false
+
+jobs:
+  paper:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: tournament-data
+          path: .tournament-state
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/usd-ai.test.mjs
+      - name: Check activation gate without API requests
+        id: gate
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,appendFileSync} from 'node:fs';
+          import {legacyDeadline,DURATION,INTERVAL,validateState} from './src/usd-ai.mjs';
+          const legacy=JSON.parse(readFileSync('.tournament-state/state.json','utf8'));
+          const deadline=legacyDeadline(legacy),now=Date.now();
+          let old=null;
+          try {old=JSON.parse(readFileSync('.tournament-state/usd-ai.json','utf8'));validateState(old);} catch(e) {if(e.code!=='ENOENT')throw e;}
+          const due=now>=deadline&&(!old||(now<old.startedAt+DURATION&&Math.floor(now/INTERVAL)>old.lastSlot));
+          console.log('Legacy AI ends:',new Date(deadline).toISOString(),'due:',due);
+          appendFileSync(process.env.GITHUB_OUTPUT,`due=${due}\n`);
+          JS
+      - if: steps.gate.outputs.due == 'true'
+        run: npm ci
+      - if: steps.gate.outputs.due == 'true'
+        name: Run independent paper experiment
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: node --import tsx src/usd-ai.mjs --state-dir=.tournament-state
+      - if: steps.gate.outputs.due == 'true'
+        name: Save only USD-first state
+        working-directory: .tournament-state
+        run: |
+          if [ ! -f usd-ai.json ]; then
+            echo 'No USD-first state yet'
+            exit 0
+          fi
+          git config user.name 'calatrava-bot'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- usd-ai.json
+          if git diff --cached --quiet; then
+            echo 'No state changes'
+          else
+            git commit -m "data: USD-first step $(date -u +%FT%TZ)"
+            git push origin HEAD:tournament-data
+          fi

@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const load=p=>{const module={exports:{}};vm.runInNewContext(readFileSync(new URL(p,import.meta.url),'utf8'),{module});return module.exports;};
+const {validate,deadline}=load('../docs/usd-ai-arena.js'),{evaluate}=load('../docs/performance-arena.js');
+const DAY=86400000,INTERVAL=21600000,at=Date.parse('2027-01-25T00:41:00Z'),arms=['btcObjective','usdObjective','usdRisk','holdBTC','holdUSDT'];
+const make=()=>{const stats=Object.fromEntries(arms.map((k,i)=>[k,{equity:[49,51,52,48,49.9][i],pnlPct:100*([49,51,52,48,49.9][i]/50-1),maxDrawdownPct:2,fees:.1,buys:1,sells:1}]));return {version:'usd-ai-v1',config:{interval:INTERVAL,duration:30*DAY,initialBTC:.0011,arms},startedAt:at,initialUSDT:50,lastSlot:Math.floor(at/INTERVAL),missedSlots:0,stats,history:[{at,slot:Math.floor(at/INTERVAL),attempts:3,stats}]};};
+test('USD-first waits for latest legacy AI deadline, not regime or adaptive',()=>{const start=at-31*DAY;assert.equal(deadline({startedAt:start,settings:{durationMs:30*DAY},hybrid:{startedAt:new Date(start+2*DAY).toISOString()},adaptive:{startedAt:new Date(at).toISOString()}}),at+DAY);assert.ok(Number.isNaN(deadline({})));});
+test('USD-first own initial capital and controls, three strategies only',()=>{const q=make();assert.equal(validate(q),q);const g=evaluate(null,null,q)[8];assert.equal(g.status,'ok');assert.equal(g.initial,50);assert.equal(g.rows.length,3);assert.equal(g.rows[0].id,'usdRisk');assert.equal(g.rows[0].verdict,'both');assert.equal(g.deadline,at+30*DAY);assert.equal(evaluate(null,null)[8].status,'pending');});
+test('invalid USD state cannot count as a winner',()=>{const q=make();delete q.stats.holdBTC;assert.throws(()=>validate(q));assert.equal(evaluate(null,null,q)[8].status,'invalid');});
+test('USD dashboard rejects stale inconsistent state and invalid slots',()=>{const q=make();q.stats={...q.stats,usdRisk:{...q.stats.usdRisk,equity:500}};assert.throws(()=>validate(q));const r=make();r.missedSlots=3;assert.throws(()=>validate(r));});
+test('workflow serializes writers, checks gate before API and only stages USD state',()=>{const y=readFileSync(new URL('../.github/workflows/usd-ai.yml',import.meta.url),'utf8');assert.match(y,/group: calatrava-tournament/);assert.match(y,/legacyDeadline\(legacy\)/);assert.match(y,/now>=deadline/);assert.match(y,/if: steps\.gate\.outputs\.due == 'true'\s+name: Run independent paper experiment/);assert.match(y,/git add -- usd-ai\.json/);assert.doesNotMatch(y,/git add -- (state|finalists)\.json/);});
