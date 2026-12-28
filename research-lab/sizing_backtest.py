@@ -29,11 +29,13 @@ def allocation(mode, row, bullish):
     return min(1., VOL_TARGET / vol) if vol > 0 else 1.
 
 
-def rebalance(a, price, weight):
+def rebalance(a, price, weight, *, deadband=BAND):
     """One partial fill at this open. Solve for target weight after costs,
     then round down to the same precision as the previous BTC simulator."""
     if not math.isfinite(price) or price <= 0 or not math.isfinite(weight) or not 0 <= weight <= 1:
         raise ValueError('Invalid price or allocation')
+    if not math.isfinite(deadband) or not 0 <= deadband <= 1:
+        raise ValueError('Invalid deadband')
     equity = a.cash + a.btc * price
     delta = weight * equity - a.btc * price
     if abs(delta) < 1e-10:
@@ -41,7 +43,7 @@ def rebalance(a, price, weight):
     buy = delta > 0
     # Zero allocation always attempts full exit; full allocation always tries
     # remaining cash. Interior allocations use a 10 percentage-point deadband.
-    if 0 < weight < 1 and abs(delta) / equity < BAND:
+    if 0 < weight < 1 and abs(delta) / equity < deadband:
         return False
     fee, slip, spread = execution.FEE, execution.SLIPPAGE, execution.HALF_SPREAD
     quote = price * (1 + spread if buy else 1 - spread)
