@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
   <script src="regime-arena.js" defer></script>
+  <script src="cohort-lifecycle.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -25,6 +26,7 @@
         <article class="panel metric"><div class="metric-label">ПРОГРЕСС <span>◷</span></div><div class="metric-value" id="rounds">—</div><div class="progress"><div id="progressFill"></div></div><div class="metric-detail" id="progressText">—</div></article>
         <article class="panel metric"><div class="metric-label">BTC / USDT <span>◎</span></div><div class="metric-value" id="btcPrice">—</div><div class="metric-detail" id="btcChange">—</div></article>
       </section>
+      <section class="panel" aria-labelledby="lifecycleHeading"><div class="section-head"><div><div class="eyebrow">00 / EXPERIMENT LIFECYCLE</div><h2 id="lifecycleHeading">Сроки экспериментов</h2><p class="sub" id="lifecycleSummary">—</p></div></div><div id="lifecycleContent"></div></section>
       <section class="panel chart-panel" aria-labelledby="chartHeading">
         <div class="section-head"><div><div class="eyebrow">01 / PERFORMANCE</div><h2 id="chartHeading">Динамика капитала</h2><p class="sub" id="chartNote">Оценка по рыночным ценам в сохранённых раундах.</p></div><div class="chart-controls"><div class="segmented" id="metricToggle" aria-label="Единица измерения"><button data-metric="pnlBtcPct" aria-pressed="true">% BTC</button><button data-metric="pnlPct" aria-pressed="false">% USDT</button><button data-metric="equityBTC" aria-pressed="false">sats</button><button data-metric="equity" aria-pressed="false">USDT</button></div><div class="segmented" id="rangeToggle" aria-label="Период"><button data-range="24" aria-pressed="false">24ч</button><button data-range="168" aria-pressed="false">7д</button><button data-range="all" aria-pressed="true">Всё</button></div></div></div>
         <div id="legend" class="legend" aria-label="Участники графика"></div>
@@ -46,7 +48,7 @@
       </section>
       <section class="panel system-panel" aria-labelledby="systemHeading"><div class="section-head"><div><div class="eyebrow">06 / SYSTEM</div><h2 id="systemHeading">Условия эксперимента</h2></div></div><div class="system-grid" id="settings"></div><div id="errorList" class="errors" hidden></div><p class="footnote">Комиссия и проскальзывание — параметры симуляции, не обещание фактического тарифа Kraken. Просадка вычислена по доступным снимкам, а не по каждому движению рынка. BTC-эквивалент — оценка капитала, не количество реально принадлежащих BTC.</p></section>
     </div>
-    <footer><span>CALATRAVA PROTOCOL <span class="muted">/ v0.22</span></span><span>Демонстрационный эксперимент · Без реальных ордеров · Время: Europe/Belgrade</span><a href="https://raw.githubusercontent.com/Nikita8Sannikov/calatrava-protocol/tournament-data/state.json" target="_blank" rel="noopener noreferrer">Исходные данные ↗</a></footer>
+    <footer><span>CALATRAVA PROTOCOL <span class="muted">/ v0.24</span></span><span>Демонстрационный эксперимент · Без реальных ордеров · Время: Europe/Belgrade</span><a href="https://raw.githubusercontent.com/Nikita8Sannikov/calatrava-protocol/tournament-data/state.json" target="_blank" rel="noopener noreferrer">Исходные данные ↗</a></footer>
   </main>
 </body>
 </html>

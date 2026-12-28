@@ -87,8 +87,9 @@
     validateRegime(q);const last=q.history.at(-1),days=q.history.filter(h=>h.decisionDay!==null),latestDay=days.at(-1);
     set('regimeSummary',`Старт ${isoFmt(q.startedAt)} · ${sats(q.initialBTC)} sats / ${nfmt(q.initialUSDT,4)} USDT · ${q.history.length} снимков · дневные сигналы UTC`);
     const next=latestDay?dayLabel(latestDay.decisionDay+dayMs):'—';
-    root.append(el('p','footnote',`Последний снимок: ${isoFmt(last.at)}. Следующий сигнал — не раньше ${next} (00:00 UTC), на первом доступном раунде. Окончание вместе с основным турниром.`));
-    if(state.lastSlot>q.lastSlot)root.append(el('p','notice','Последний снимок Regime отстаёт от основного турнира. Проверь логи GitHub Actions.'));
+    const ended=state.lifecycle&&Date.now()>=Date.parse(q.startedAt)+state.lifecycle.durationsMs.regime;
+    root.append(el('p','footnote',ended?`Последний снимок: ${isoFmt(last.at)}. Группа завершена; дальнейших решений нет.`:`Последний снимок: ${isoFmt(last.at)}. Следующий сигнал — не раньше ${next} (00:00 UTC), на первом доступном раунде. Срок группы указан в разделе «Сроки экспериментов».`));
+    if(state.lastSlot>q.lastSlot&&(!state.lifecycle||Date.now()<Date.parse(q.startedAt)+state.lifecycle.durationsMs.regime))root.append(el('p','notice','Последний снимок Regime отстаёт от основного турнира. Проверь логи GitHub Actions.'));
     const label=el('label','select-label','Рейтинг и график '),select=el('select');select.setAttribute('aria-label','Единица доходности Regime');for(const [value,text] of [['pnlPct','по USDT'],['pnlBtcPct','по BTC']]){const option=el('option','',text);option.value=value;select.append(option);}select.value=field;select.addEventListener('change',()=>{field=select.value;renderRegime();});label.append(select);root.append(add(el('div','section-head'),label));
     renderCards(q,last,latestDay,root);renderPerformance(q,last,root);renderAudit(q,last,days,root);
     root.append(el('p','footnote','Виртуальные портфели. Доходность не гарантирована. Группы с разными датами старта сравниваются только со своими контрольными портфелями.'));
