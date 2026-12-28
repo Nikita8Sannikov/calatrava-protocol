@@ -1,0 +1,45 @@
+name: Calatrava Finalists
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Target one sample per quarter hour, offset from common on-the-hour load.
+    - cron: '7,22,37,52 * * * *'
+
+permissions:
+  contents: write
+
+# Share the existing state-branch writer lock, not a second writer racing it.
+concurrency:
+  group: calatrava-tournament
+  cancel-in-progress: false
+
+jobs:
+  paper:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: tournament-data
+          path: .tournament-state
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/finalists-live.test.mjs
+      - name: Sample public Kraken market (no secrets, no orders)
+        run: node src/finalists-live.mjs --state-dir=.tournament-state
+      - name: Save only the independent finalists state
+        working-directory: .tournament-state
+        run: |
+          git config user.name 'calatrava-bot'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- finalists.json
+          if git diff --cached --quiet; then
+            echo 'No state changes'
+          else
+            git commit -m "data: finalists step $(date -u +%FT%TZ)"
+            git push origin HEAD:tournament-data
+          fi
