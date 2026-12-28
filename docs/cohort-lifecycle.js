@@ -1,10 +1,10 @@
 /* Read-only extension of the existing Arena. No additional network requests. */
 'use strict';
 (() => {
-  const labels={main:'Основной ИИ',quant:'Quant',hedge:'Hedge',competitive:'Competitive',hybrid:'Hybrid',regime:'Market Regime · EMA'};
+  const labels={main:'Основной ИИ',quant:'Quant',hedge:'Hedge',competitive:'Competitive',hybrid:'Hybrid',regime:'Market Regime · EMA',adaptive:'Adaptive · 50/50'};
   const keys=Object.keys(labels), day=86400000;
   function info(k){
-    const q=k==='main'?state:state[k], duration=state.lifecycle?.durationsMs?.[k]??state.settings.durationMs;
+    const q=k==='main'?state:state[k], duration=state.lifecycle?.durationsMs?.[k]??(k==='adaptive'?365*day:state.settings.durationMs);
     const start=k==='main'?state.startedAt:Date.parse(q?.startedAt??'');
     const end=k==='main'||state.lifecycle?start+duration:state.startedAt+state.settings.durationMs;
     const last=q?.history?.at(-1), now=Date.now();

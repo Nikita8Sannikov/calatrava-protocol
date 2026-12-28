@@ -20,12 +20,16 @@ import { advanceHybrid, hybridDue, validateHybrid } from './hybrid.js';
 import type { HybridState } from './hybrid.js';
 import { advanceRegime, validateRegime, regimeNames } from './regime-live.js';
 import type { RegimeState } from './regime-live.js';
+import { getKrakenDailyCloses } from './regime-daily.js';
+import type { ClosedDay } from './regime-daily.js';
+import { advanceAdaptive, validateAdaptive, adaptiveNames } from './adaptive-live.js';
+import type { AdaptiveState } from './adaptive-live.js';
 import { planCohorts, needsAI, hasWork, validateLifecycle, recordLifecycle } from './cohort-lifecycle.js';
 import type { Lifecycle } from './cohort-lifecycle.js';
 
 type Settings = { marketSource: 'bybit' | 'kraken'; provider: string; model: string; intervalMinutes: number; durationMs: number; initialBTC: number; stake: number; fee: number; slippage: number; version: 'tournament-btc-v2' };
 type Step = { aiInput?: Analytics; aiUsage?: Partial<Record<'baseline' | 'withNews', AIUsage>>; slot: number; at: string; markets: Markets; news: NewsContext; decisions: Record<string, MultiDecision>; outcomes: Record<string, unknown>; errors: string[]; stats: Record<Name, ReturnType<typeof stats>> };
-type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[]; quant?: QuantState; hedge?: HedgeState; competitive?: CompetitiveState; hybrid?: HybridState; regime?: RegimeState; lifecycle?: Lifecycle };
+type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[]; quant?: QuantState; hedge?: HedgeState; competitive?: CompetitiveState; hybrid?: HybridState; regime?: RegimeState; adaptive?: AdaptiveState; lifecycle?: Lifecycle };
 function stats(p: Portfolio, markets: Markets, initialUSDT: number) {
   const value = mark(p, markets);
   const equityBTC = value / markets.BTCUSDT.price;
@@ -55,6 +59,7 @@ async function load(path: string, settings: Settings): Promise<State | null> {
   if (state.competitive !== undefined) validateCompetitive(state.competitive, state.lastSlot);
   if (state.hybrid !== undefined) validateHybrid(state.hybrid, state.lastSlot);
   if (state.regime !== undefined) validateRegime(state.regime, state.lastSlot);
+  if (state.adaptive !== undefined) validateAdaptive(state.adaptive, state.lastSlot);
   return state;
 }
 async function main() {
@@ -106,7 +111,12 @@ async function main() {
     if (plan.main) for (const n of names) mark(state.portfolios[n], markets);
     // Independent paper portfolios: start daily OHLC fetching alongside inference.
     // Capture failure immediately so it cannot interrupt the existing cohorts.
-    const regimePending = plan.regime ? advanceRegime(state.regime, markets, rules, at, slot).then(
+    let dailyPending: Promise<ClosedDay[]> | undefined;
+    const dailySource = (t: number) => dailyPending ??= getKrakenDailyCloses(t);
+    const regimePending = plan.regime ? advanceRegime(state.regime, markets, rules, at, slot, dailySource).then(
+      value => ({ value }), error => ({ error }),
+    ) : null;
+    const adaptivePending = plan.adaptive ? advanceAdaptive(state.adaptive, markets, rules, at, slot, dailySource).then(
       value => ({ value }), error => ({ error }),
     ) : null;
     const agents = ['baseline', 'withNews'] as const;
@@ -178,6 +188,15 @@ async function main() {
         console.log('Regime cohort:', JSON.stringify({startedAt:q.startedAt,steps:q.history.length,decisionDay:h.decisionDay,decisionDelayMinutes:h.decisionDelayMinutes,missedDays:h.missedDays,signal:h.signal,decisions:h.decisions,outcomes:h.outcomes,stats:h.stats}));
         console.table(regimeNames.map(n => ({name:n,equity:h.stats[n].equity.toFixed(4),pnlUSDT:h.stats[n].pnlPct.toFixed(3),pnlBTC:h.stats[n].pnlBtcPct.toFixed(3),drawdownPct:h.stats[n].maxDrawdownPct.toFixed(3),buys:h.stats[n].buys,sells:h.stats[n].sells})));
       } else errors.push(`regime: ${String(result.error).slice(0,300)}`);
+    }
+    if (adaptivePending) {
+      const result = await adaptivePending;
+      if ('value' in result) {
+        state.adaptive = result.value;
+        const q = result.value;
+        console.log('Adaptive cohort:', JSON.stringify({startedAt:q.startedAt,steps:q.history.length,latestDecision:q.daily.at(-1),stats:q.stats}));
+        console.table(adaptiveNames.map(n => ({name:n,equity:q.stats[n].equity.toFixed(4),pnlUSDT:q.stats[n].pnlPct.toFixed(3),drawdownPct:q.stats[n].maxDrawdownPct.toFixed(3),buys:q.stats[n].buys,sells:q.stats[n].sells})));
+      } else errors.push(`adaptive: ${String(result.error).slice(0,300)}`);
     }
     state.lastSlot = slot;
     if (report) state.history.push({ slot, at, markets, news, decisions, outcomes, errors, stats: report, aiInput, aiUsage });
