@@ -15,6 +15,10 @@
     if(q?.version!=='finalists-live-v1'||q.intervalMs!==900000||q.initialBTC!==.0011||!finite(q.initialUSDT)||q.initialUSDT<=0||!finite(q.startedAt)||!finite(q.durationMs)||!Array.isArray(q.configs)||q.configs.length!==14||new Set(q.configs.map(x=>x.id)).size!==14||!q.configs.every(p=>Object.hasOwn(names,p.id))||!Array.isArray(q.history)||!q.history.length||!Array.isArray(q.events)||!finite(q.missedSlots)||!q.history.every(h=>Array.isArray(h)&&h.length===18&&h.every(finite))||!q.configs.every(p=>['equity','pnlPct','maxDrawdownPct','cash','btc','fees','buys','sells','skips','riskExits'].every(k=>finite(q.stats?.[p.id]?.[k]))))throw Error('Некорректное состояние Finalists');
     return q;
   }
+  function publish(status){
+    globalThis.calatravaFinalists={state,status};
+    document.dispatchEvent(new Event('calatrava-finalists-update'));
+  }
   function draw(q,chart,legend){
     const colors=['#e09591','#e2ae62','#80c6a5'];
     const ids=[selected,'holdBTC-baseline','holdUSDT-baseline'].filter((k,i,a)=>a.indexOf(k)===i);
@@ -33,13 +37,13 @@
       const pts=h.map(row=>[x(row[1]),y(100*(row[c]/q.initialUSDT-1))]);
       if(pts.length>1)chart.append(svg('polyline',{points:pts.map(p=>p.join(',')).join(' '),stroke:colors[i],fill:'none','stroke-width':2,'stroke-linejoin':'round'}));
       const p=pts.at(-1);chart.append(svg('circle',{cx:p[0],cy:p[1],r:3,fill:colors[i]}));
-      const l=el('span','',names[ids[i]]);l.style.color=colors[i];legend.append(l);
+      const l=el('span','',ids[i]===selected&& !ids[i].startsWith('hold')?'Выбранная стратегия':names[ids[i]]);l.style.color=colors[i];legend.append(l);
     });
   }
   function render(){
     const q=state,last=q.history.at(-1),btc=q.stats['holdBTC-baseline'].pnlPct,cash=q.stats['holdUSDT-baseline'].pnlPct,end=q.startedAt+q.durationMs;
     const stale=Date.now()-last[1]>30*60*1000,expired=Date.now()>=end;
-    summary.textContent=`${q.configs.length} портфелей · ${num(q.initialUSDT,4)} USDT / 110 000 sats каждый · ${q.history.length} снимков · ${expired?'Срок завершён':stale?'Снимок устарел':'Промежуточные результаты'}`;
+    summary.textContent=`${q.configs.length} портфелей · ${num(q.initialUSDT,4)} USDT / 110 000 sats каждый · снимков: ${q.history.length} · ${expired?'Срок завершён':stale?'Снимок устарел':'Промежуточные результаты'}`;
     root.replaceChildren();
     root.append(el('p','footnote',`Старт: ${date(q.startedAt)} · последний снимок: ${date(last[1])} · срок: ${date(end)} · пропущено 15-минутных слотов: ${q.missedSlots} · пропущено дней: ${q.missedDays}.`));
     root.append(el('p','footnote','Сравнение только внутри этой группы. Kraken BTC/USDT · реальный bid/ask, моделируемая комиссия 0,1% и проскальзывание 0,05%. Издержки уже включены в результат; просадка только по наблюдавшимся ценам.'));
@@ -61,8 +65,8 @@
   }
   async function refresh(){
     if(busy)return;busy=true;
-    try{const r=await fetch(URL+'?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});if(r.status===404&&!state){summary.textContent='Ожидает первого успешного запуска Calatrava Finalists';root.replaceChildren(el('p','empty','Отдельный турнир ещё не сохранил состояние.'));return;}if(!r.ok)throw Error('HTTP '+r.status);state=validate(await r.json());render();}
-    catch(e){summary.textContent=(state?'Сохранённый снимок; обновление не удалось: ':'Не удалось загрузить Finalists: ')+e.message;if(!state)root.replaceChildren(el('p','empty','Проверьте GitHub Actions.'));}
+    try{const r=await fetch(URL+'?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(20000)});if(r.status===404&&!state){summary.textContent='Ожидает первого успешного запуска Calatrava Finalists';root.replaceChildren(el('p','empty','Отдельный турнир ещё не сохранил состояние.'));publish('pending');return;}if(!r.ok)throw Error('HTTP '+r.status);state=validate(await r.json());render();publish('ok');}
+    catch(e){summary.textContent=(state?'Сохранённый снимок; обновление не удалось: ':'Не удалось загрузить Finalists: ')+e.message;if(!state)root.replaceChildren(el('p','empty','Проверьте GitHub Actions.'));publish('error');}
     finally{busy=false;}
   }
   document.getElementById('refresh')?.addEventListener('click',refresh);refresh();setInterval(()=>{if(!document.hidden)refresh();},180000);

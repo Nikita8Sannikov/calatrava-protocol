@@ -17,7 +17,12 @@
     set('lifecycleSummary',`Последний шаг планировщика: ${isoFmt(lastAt)} · ${state.lifecycle?'Независимые сроки':'Старый режим до первого шага v0.24'}`);
     const rows=el('div','system-grid');
     for(const k of keys){const x=info(k), card=el('div','decision-box');add(card,el('strong','',labels[k]+' · '+x.status),statLine('Старт',isoFmt(x.start)),statLine('Окончание',isoFmt(x.end)),statLine('Последний снимок',isoFmt(x.last?.at)),statLine('Срок',state.lifecycle||k==='main'?nfmt(x.duration/day,0)+' дн.':'Общий срок Main'));rows.append(card);}
-    root.append(rows);
+    const snapshot=globalThis.calatravaFinalists, q=localMode?null:snapshot?.state;
+    const last=q?.history?.at(-1)?.[1], deadline=q?q.startedAt+q.durationMs:NaN;
+    const statusText=localMode?'Отдельный облачный файл':!q?(snapshot?.status==='error'?'Ошибка загрузки':'Ожидает запуска'):Date.now()>=deadline?'Завершён':snapshot?.status==='error'||Date.now()-last>30*60000?'Снимок устарел':'Работает';
+    const finalistCard=el('div','decision-box');
+    add(finalistCard,el('strong','','Finalists · '+statusText),statLine('Старт',isoFmt(q?.startedAt)),statLine('Окончание',isoFmt(deadline)),statLine('Последний снимок',isoFmt(last)),statLine('Срок','365 дн. · 15 мин'));
+    rows.append(finalistCard);root.append(rows);
     if(state.lifecycle?.recentErrors?.length){const detail=el('details','decision-box');detail.append(el('summary','','Последние ошибки планировщика'));for(const e of state.lifecycle.recentErrors.slice(-8).reverse())detail.append(el('p','footnote',`${isoFmt(e.at)} · ${e.errors.join(' · ')}`));root.append(detail);}
     root.append(el('p','footnote','После окончания группы её капитал и последний снимок фиксируются. Не выполняется принудительная продажа. Окончательная оценка берётся из последнего доступного снимка до срока, а не из будущей цены.'));
     if(!state.lifecycle)return;
@@ -35,10 +40,11 @@
   const originalHealth=health;
   health=function(...args){const result=originalHealth.apply(this,args);if(!state?.lifecycle||localMode||failed)return result;
     const active=keys.map(info).filter(x=>x.active), pending=keys.map(info).some(x=>x.status==='Ожидает запуска');
-    if(!active.length&&!pending){status('Эксперименты завершены','idle');notice('Все группы завершены. Показаны последние сохранённые результаты.');}
+    if(!active.length&&!pending){status('Основной планировщик завершён','idle');notice('Группы основного планировщика завершены. Finalists имеет отдельное расписание и срок.');}
     else if(Date.now()-Date.parse(state.lifecycle.lastAt)>2*state.settings.intervalMinutes*60000){status('Данные устарели','error');notice(`Последний шаг планировщика ${isoFmt(state.lifecycle.lastAt)}. Проверь GitHub Actions.`,'error');}
     else {status('Данные получены','ok');notice(info('main').active?'':'Основной турнир завершён. Остальные активные группы продолжают работу.');}
     return result;
   };
+  document.addEventListener('calatrava-finalists-update',()=>{if(state)renderLifecycle();});
   if(state){renderLifecycle();health();}
 })();
