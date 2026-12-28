@@ -1,0 +1,17 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const module={exports:{}};
+vm.runInNewContext(readFileSync(new URL('../docs/performance-arena.js',import.meta.url),'utf8'),{module});
+const {evaluate}=module.exports;
+const start=Date.parse('2026-12-25T00:00:00Z'), at='2026-12-28T00:00:00Z';
+const stat=(equity,buys=1,sells=1)=>({equity,fees:.1,maxDrawdownPct:3,buys,sells});
+const main=(a=101,b=100,c=90,d=99)=>({startedAt:start,initialUSDT:100,settings:{durationMs:30*86400000},history:[{at,stats:{baseline:stat(a),withNews:stat(b),buyAndHold:stat(c,0,0),cash:stat(d,0,1)}}]});
+test('net capital and matched passive deltas; fees not deducted twice',()=>{const g=evaluate(main())[0],r=g.rows[0];assert.equal(g.status,'ok');assert.equal(g.days,3);assert.equal(r.equity,101);assert.ok(Math.abs(r.ret-1)<1e-9);assert.ok(Math.abs(r.deltaBTC-11)<1e-9);assert.ok(Math.abs(r.deltaCash-2)<1e-9);assert.equal(r.verdict,'both');});
+test('beating declining BTC is not positive dollar performance',()=>{const r=evaluate(main(98,97,90,99))[0].rows[0];assert.equal(r.verdict,'no-profit');assert.ok(r.deltaBTC>0);});
+test('positive but tied or below passive control is not a win',()=>{assert.equal(evaluate(main(101,100,101,99))[0].rows[0].verdict,'below-control');});
+test('uses group own start, capital and last snapshot, not main or latest global slot',()=>{const s=main();s.regime={startedAt:'2026-12-26T00:00:00Z',initialUSDT:50,history:[{at:'2026-12-27T00:00:00Z',stats:{crossEMA50_200:stat(51),priceEMA50Band:stat(52),volatilityEMA50:stat(49),holdBTC:stat(48),holdUSDT:stat(49.9)}}]};const g=evaluate(s)[5];assert.equal(g.days,1);assert.equal(g.initial,50);assert.equal(g.rows[0].id,'priceEMA50Band');assert.ok(Math.abs(g.rows[0].ret-4)<1e-9);});
+test('adaptive uses top-level stats and matched controls; absent group remains pending',()=>{const s=main();assert.equal(evaluate(s)[6].status,'pending');s.adaptive={startedAt:'2026-12-28T00:00:00Z',initialUSDT:50,history:[{at}],stats:{adaptiveTwoSleeves:stat(50),crossEMA50_200:stat(50),priceEMA50Band:stat(50),holdBTC:stat(50,0,0),holdUSDT:stat(49.9,0,1)}};const g=evaluate(s)[6];assert.equal(g.status,'ok');assert.equal(g.days,0);assert.equal(g.rows.length,3);assert.equal(g.rows[0].verdict,'no-profit');});
+test('missing or nonfinite stats cannot yield a winner and do not break other groups',()=>{const s=main();delete s.history[0].stats.cash;assert.equal(evaluate(s)[0].status,'invalid');assert.equal(evaluate(s)[1].status,'pending');});
+test('browser wrapper renders without network requests and preserves original render',()=>{class E{constructor(tag){this.tag=tag;this.children=[];this.classList={toggle(){}};}append(...nodes){this.children.push(...nodes);}replaceChildren(...nodes){this.children=nodes;}}const nodes={performanceContent:new E('div')};let calls=0,summary='';const ctx={state:main(),render:()=>++calls,$:id=>nodes[id],el:(tag,cls,value)=>Object.assign(new E(tag),{value}),add:(p,...c)=>(p.append(...c),p),set:(id,value)=>{summary=value;},tint:()=>{},isoFmt:x=>String(x),nfmt:x=>String(x),signed:x=>String(x),Date};vm.createContext(ctx);vm.runInContext(readFileSync(new URL('../docs/performance-arena.js',import.meta.url),'utf8'),ctx);assert.match(summary,/2 /);assert.equal(ctx.render(),1);assert.equal(calls,1);assert.equal(nodes.performanceContent.children.length,9);});
