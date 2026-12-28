@@ -4,7 +4,8 @@ import { config } from './config.js';
 import { getMarket, getRules } from './bybit.js';
 import { getKrakenSnapshot } from './kraken.js';
 import { decideMulti, parseProvider, checkProvider, modelFor } from './ai.js';
-import type { MultiDecision, NewsContext } from './ai.js';
+import type { AIUsage, MultiDecision, NewsContext, Analytics } from './ai.js';
+import { COMPACT_INPUT } from './ai-compact.js';
 import { tradeMemory } from './trade-memory.js';
 import { newsContext } from './tournament-news.js';
 import { symbols, names, newPortfolio, view, mark, equity, execute, INITIAL_BTC, FEE, SLIPPAGE, STAKE } from './tournament-core.js';
@@ -21,7 +22,7 @@ import { advanceRegime, validateRegime, regimeNames } from './regime-live.js';
 import type { RegimeState } from './regime-live.js';
 
 type Settings = { marketSource: 'bybit' | 'kraken'; provider: string; model: string; intervalMinutes: number; durationMs: number; initialBTC: number; stake: number; fee: number; slippage: number; version: 'tournament-btc-v2' };
-type Step = { slot: number; at: string; markets: Markets; news: NewsContext; decisions: Record<string, MultiDecision>; outcomes: Record<string, unknown>; errors: string[]; stats: Record<Name, ReturnType<typeof stats>> };
+type Step = { aiInput?: Analytics; aiUsage?: Partial<Record<'baseline' | 'withNews', AIUsage>>; slot: number; at: string; markets: Markets; news: NewsContext; decisions: Record<string, MultiDecision>; outcomes: Record<string, unknown>; errors: string[]; stats: Record<Name, ReturnType<typeof stats>> };
 type State = { version: 2; initialUSDT: number; initialBTCPrice: number; settings: Settings; startedAt: number; lastSlot: number | null; portfolios: Record<Name, Portfolio>; history: Step[]; quant?: QuantState; hedge?: HedgeState; competitive?: CompetitiveState; hybrid?: HybridState; regime?: RegimeState };
 function stats(p: Portfolio, markets: Markets, initialUSDT: number) {
   const value = mark(p, markets);
@@ -92,9 +93,11 @@ async function main() {
       value => ({ value }), error => ({ error }),
     ) : null;
     const agents = ['baseline', 'withNews'] as const;
+    const aiInput: Analytics = cloud ? COMPACT_INPUT : 'indicators-v1';
+    const aiUsage: Partial<Record<typeof agents[number], AIUsage>> = {};
     const responses = await Promise.allSettled(agents.map(n => {
       const p = current.portfolios[n];
-      return decideMulti(markets, view(p, markets), provider, 'demo', 'indicators-v1', tradeMemory(p.memory, markets), undefined, n === 'withNews' ? news : undefined, { initialBTC: INITIAL_BTC, initialUSDT: current.initialUSDT, equityBTC: equity(p, markets) / markets.BTCUSDT.price });
+      return decideMulti(markets, view(p, markets), provider, 'demo', aiInput, tradeMemory(p.memory, markets), undefined, n === 'withNews' ? news : undefined, { initialBTC: INITIAL_BTC, initialUSDT: current.initialUSDT, equityBTC: equity(p, markets) / markets.BTCUSDT.price }, usage => { aiUsage[n] = usage; console.log('[MAIN AI USAGE]', JSON.stringify({ provider, agent: n, input: aiInput, ...usage })); });
     }));
     const decisions: Record<string, MultiDecision> = {}, outcomes: Record<string, unknown> = {}, errors: string[] = [];
     for (const [i, result] of responses.entries()) {
@@ -155,11 +158,11 @@ async function main() {
       } else errors.push(`regime: ${String(result.error).slice(0,300)}`);
     }
     state.lastSlot = slot;
-    state.history.push({ slot, at, markets, news, decisions, outcomes, errors, stats: report });
+    state.history.push({ slot, at, markets, news, decisions, outcomes, errors, stats: report, aiInput, aiUsage });
     // One atomic state file: portfolios and audit history are committed together.
     const tmp = `${path}.tmp`;
     await writeFile(tmp, JSON.stringify(state)); await rename(tmp, path);
-    console.log(JSON.stringify({ type: 'tournament_step', settings, initialUSDT: state.initialUSDT, initialBTCPrice: state.initialBTCPrice, at, slot, steps: state.history.length, news: { status: news.status, count: news.items.length }, decisions, outcomes, errors, stats: report }, null, 2));
+    console.log(JSON.stringify({ type: 'tournament_step', aiInput, aiUsage, settings, initialUSDT: state.initialUSDT, initialBTCPrice: state.initialBTCPrice, at, slot, steps: state.history.length, news: { status: news.status, count: news.items.length }, decisions, outcomes, errors, stats: report }, null, 2));
     console.table(names.map(name => ({ name, equity: report[name].equity.toFixed(4), pnlUSDT: report[name].pnlPct.toFixed(3), equityBTC: report[name].equityBTC.toFixed(8), pnlBTC: report[name].pnlBtcPct.toFixed(3), drawdownPct: report[name].maxDrawdownPct.toFixed(3), buys: report[name].buys, sells: report[name].sells })));
     if (state.quant?.lastSlot === slot) {
       const quant = state.quant.history.at(-1)!;
