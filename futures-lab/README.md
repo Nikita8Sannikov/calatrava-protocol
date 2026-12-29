@@ -1,32 +1,29 @@
-# Calatrava Futures Lab — v0.1
+# Calatrava Futures Lab — v0.2
 
-Отдельный исследовательский скрининг BTCUSDT linear perpetual. Не изменяет `src`, `docs`, workflows, состояние spot-турнира и не использует API-ключи. Не выставляет ордеров. Все портфели начинают с 50 USDT, без реального BTC и пополнений.
+Offline, virtual $50 research only. No exchange credentials, order endpoints, real funds, Git changes, or spot-tournament modifications. Python 3.10+ and NumPy. The three v0.1 source files are retained (README-v0.1.md is the original README; both Python files are unchanged).
 
-## Запуск из корня Calatrava Protocol
+## Run from the Calatrava Protocol root
 
 ```sh
-python -m unittest discover -s futures-lab -p 'test_futures_backtest.py' -v
-python futures-lab/futures_backtest.py
+python -m unittest discover -s futures-lab -p 'test_*.py' -v
+python futures-lab/download_bybit_history.py
+python futures-lab/futures_historical.py
 ```
 
-Нужен NumPy (уже используется лабораторией EMA/Quant). Вход по умолчанию: `backtests/research-candles.json` (version 1, BTCUSDT, 15m, без пропусков, достаточный EMA warmup, terminal open 24.12.2026 UTC). Результат: `backtests/futures-proxy-v1.json`. Выводит 12 лидеров каждой независимой эпохи и стресс-результат тех же конфигураций, а также число конфигураций без входов, с ликвидациями и достигших 300 USDT. Все результаты сохраняются в JSON. Не копируйте результаты поверх исходных свечей.
+Downloader: public Bybit linear BTCUSDT 15m trade OHLCV and mark OHLC, actual signed funding timestamps/rates, current instrument and margin tier snapshot. Default start 2023-01-01, end exclusive 2026-12-24 00:15 UTC (the extra candle supplies the terminal open; its later prices are never used by simulation). Downloads 139k-ish bars per price series, pages cached under `backtests/bybit-futures-v02/pages/`. Re-run same command to resume validated pages. No synthetic candles or missing funding filled with zero. Funding timestamps must be bar-aligned and gaps cannot exceed 8 hours; shorter missing intervals are not independently detectable. Diagnostic `--allow-funding-gaps` exports flagged data but backtester refuses it. Manifest records SHA256, counts and current rules. If the API fails, inspect the error; don't silently switch to spot history.
 
-## Замороженный дизайн
+Output `backtests/futures-historical-v02.json` contains all 2,100 runs (140 configs x 5 overlapping periods x 3 scenarios). Same five EMA directional signals, 7 fixed leverages, 2 margin fractions and 2 direction modes as v0.1. `--no-bridge` reduces to 1,400 runs. No optimization, no dynamic exposure yet. Start each period with 50 USDT cash. Use `python futures-lab/futures_backtest.py` for unchanged original proxy test.
 
-- 5 сигналов дневных EMA: Cross50/200, Band50 ±2%, Vol50 max(1%, sigma20), Band95 ±3.5%, Vol100 max(2%, sigma20). SMA seed, 20 дневных доходностей (population std), только закрытые дни. Направление в нейтральной полосе сохраняется из предыдущей истории. Это **сигналы** из spot-исследований, не копии оптимизированных стратегий с их take-profit и sizing.
-- Long/flat и long/short; одна изолированная позиция, плечо 1/2/3/5/10/20/40, 25% или до 100% свободного капитала на стоимость входа. Лот округляется вниз. Смена направления закрывает старую и затем открывает новую позицию, размер не меняется до следующего входа. После ликвидации повторный вход разрешается только после изменения режима. Без доливок, кредитования или пополнения.
-- 140 конфигураций на сценарий и период. Два сценария × пять периодов = 1400 прогонов. 2024, 2025, 2026H1, 2026H2 и continuous (2024–24.12.2026), границы UTC, end exclusive. Периоды не являются статистически независимыми от continuous. Никакой оптимизации по результату этого теста.
-- Base: условная taker fee 0.055%, slippage 0.05% на сторону, maintenance 0.5%, funding +0.01% каждые 8 часов (long платит, short получает). Stress: fee 0.11%, slippage 0.15%, maintenance 1%, funding 0.03% каждые 8 часов как неблагоприятный debit для обеих сторон. Это сценарии, а не фактический исторический funding/tariff. Комиссия входа и резерв закрытия учитываются при подборе размера. Funding списывается/зачисляется в изолированную маржу, без авто-добавления свободного баланса.
-- Ограничения 0.001 BTC и 100 USDT как фиксированный пример из Bybit Futures Trading Rules. Исторические лимиты и текущие параметры конкретного демо-аккаунта не подтверждены. При $50 некоторые плечи/доли вообще не смогут открыть ордер. Закрытие не блокируется минимальным номиналом входа.
-- На открытии свечи сначала проверяется риск уже открытой позиции, затем funding, затем дневное решение. Внутри свечи проверяется adverse low для long / high для short. При достижении maintenance + расчетной комиссии выхода модель теряет выделенную маржу, а не весь свободный остаток. Без partial liquidation и risk tiers. Дневной выход не предотвращает более раннюю внутрисвечную ликвидацию. Капитал учитывает гипотетический выход с комиссией и slippage; на конце периода только оценка, не принудительный ордер. Просадка по открытиям, неблагоприятным экстремумам и закрытиям; точная последовательность экстремумов неизвестна. Hold BTC — справочный spot benchmark без издержек; cash = 50 USDT.
-- first6xDays / reached300Within7d / reached300Within30d: первое наблюдение net equity ≥ 300 на открытии или закрытии, начиная с первого дня данного периода, без использования благоприятного внутрисвечного экстремума. Не вероятность шестикратной прибыли и не оценка по всем скользящим неделям/месяцам. Просадка/ликвидации учитываются до и после достижения цели.
+## Scenarios
 
-## Ограничения и следующий шаг
+| case | funding | prices | fee / slip per side | assumed maintenance |
+|---|---|---|---|---|
+| bridge | v0.1 +0.01% every 8h (isolated margin), trade open valuation | perpetual trade + mark | 0.055% / 0.05% | 0.5% |
+| base | signed observed rate, approximated settlement mark open | perpetual trade + mark | 0.055% / 0.05% | 0.5% |
+| stress | actual signed rate + 0.02 percentage point adverse debit per event | perpetual trade + mark | 0.11% / 0.15% | 1% |
 
-Свечи существующего spot архива — прокси для цены фьючерса. Bybit фактически ликвидирует по mark price, а не spot/last price. Не моделируются исторические mark/index, basis, funding и изменения правил. Поэтому это скрининг риска, не воспроизведение биржи и не доказательство торгового преимущества. История уже изучалась в spot проекте. Перед Bybit Demo требуется перепроверить кандидатов с реальными историческими фьючерсными mark/trade OHLC, funding, актуальными правилами ордеров и маржи. ИИ пока не подключается: сначала проверяем математические сигналы с плечом, не расходуя Groq. Реальные деньги вне эксперимента.
+Bridge is an intermediate diagnostic, not strict single-factor attribution: the underlying prices and liquidation trigger change versus v0.1, and actual base changes funding cash allocation as well as rates versus bridge. Funding debit uses available cash first then isolated margin; credits modeled as cash. Existing position at bar open: mark liquidation check, funding if scheduled, then discretionary trade. Newly opened positions don't pay that bar's already-processed settlement. Exact execution near settlement is not modeled. Liquidation checked on adverse mark extreme; fills estimated using perpetual trade open and slippage. Terminal open is valuation only (no discretionary trade/funding; liquidation check retained). Fees are assumed, not authenticated account tariffs. Funding timestamp price approximated by mark candle open; no exact intrabar ordering, order book, partial liquidation or historical tier deductions. Full isolated margin lost on modeled liquidation. Drawdown uses sampled trade-price exit equity including costs and adverse extrema, not an exact tick-by-tick drawdown. Report funding debits/credits under stress are net of surcharge at each event. `fills` counts opens + discretionary closes, excluding liquidations (reported separately).
 
-Справочные документы Bybit:
-- https://www.bybit.com/help-center/article/Futures-Trading-Rules
-- https://www.bybit.com/en/help-center/article/UTA-Trading-Rules-Liquidation-Process
-- https://www.bybit.com/en/help-center/article/Funding-fee-calculation
-- https://www.bybit.com/en/help-center/article/Order-Cost-USDT-Contract
+The original fixed minimum notional 100 USDT and quantity step 0.001 BTC, and the assumed maintenance rates are deliberately preserved for comparison. Current rule snapshot is **metadata only**, NOT applied to past trading, and historical rules not verified. `perpetualPriceControlNoCosts` is price-only reference, not a funded futures position or actual spot benchmark. `allPeriodsBothScenarios` reports identical configurations that trade, end >50 and have zero modeled liquidations in every reported period under base/stress; this is a descriptive screening rule, not evidence of future profit. Loss flags are historical observations, not probabilities. Overlap between continuous and split periods precludes treating them as independent samples. No live API integration run in sandbox (DNS unavailable); 33 unit/synthetic integration tests executed locally in sandbox.
+
+Docs: https://bybit-exchange.github.io/docs/v5/market/kline ; https://bybit-exchange.github.io/docs/v5/market/mark-kline ; https://bybit-exchange.github.io/docs/v5/market/history-fund-rate ; https://bybit-exchange.github.io/docs/v5/market/instrument ; https://bybit-exchange.github.io/docs/v5/market/risk-limit ; https://www.bybit.com/en/help-center/article/Funding-fee-calculation
