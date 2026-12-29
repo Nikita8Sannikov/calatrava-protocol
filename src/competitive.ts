@@ -1,3 +1,4 @@
+import { ROLE_INPUT_V2, WIRE_GUIDE, packObservation } from './groq-observation.js';
 import { config } from './config.js';
 import { indicators } from './indicators.js';
 import { commonContext, personalContext, parseDecision, checked } from './hedge.js';
@@ -40,7 +41,7 @@ function standings(p:Record<Name,Portfolio>,m:Markets):Standing[]{
   const rows=competitiveNames.map(name=>({name,equityBTC:equity(p[name],m)/m.BTCUSDT.price,pnlBtcPct:100*(equity(p[name],m)/m.BTCUSDT.price/INITIAL_BTC-1),maxDrawdownBtcPct:p[name].maxDrawdownBtcPct})).sort((a,b)=>b.equityBTC-a.equityBTC);
   let rank=1;return rows.map((r,i)=>{if(i&&Math.abs(r.equityBTC-rows[i-1].equityBTC)>1e-12)rank=i+1;return {...r,rank};});
 }
-type Audit={calls:number;errors:string[];requests:GroqAttempt[];standings:Standing[];facts:Record<string,string>;independent?:EvidenceDecision;competitive?:EvidenceDecision};
+type Audit={inputVersion?:typeof ROLE_INPUT_V2;calls:number;errors:string[];requests:GroqAttempt[];standings:Standing[];facts:Record<string,string>;independent?:EvidenceDecision;competitive?:EvidenceDecision};
 type Step={slot:number;at:string;decisions:Record<Name,MultiDecision>;outcomes:Record<Name,ReturnType<typeof execute>>;stats:Record<Name,ReturnType<typeof stats>>;audit:Audit};
 export type CompetitiveState={version:'competitive-v1';model:string;intervalHours:6;startedAt:string;initialBTC:number;initialUSDT:number;initialBTCPrice:number;lastSlot:number;portfolios:Record<Name,Portfolio>;history:Step[]};
 export function competitiveDue(previous:CompetitiveState|undefined,slot:number,hedgeScheduled:boolean){return !hedgeScheduled&&Number.isInteger(slot)&&(!previous||slot-previous.lastSlot>=INTERVAL);}
@@ -53,7 +54,7 @@ function requester(audit:Audit):CompetitiveRequest{
   const transport=createGroqTransport({budgetMs:Math.max(0,Math.min(150000,360000-process.uptime()*1000)),onAttempt:a=>{audit.requests.push(a);console.log('[COMPETITIVE GROQ]',JSON.stringify(a));}});
   return async(role,data)=>{
     const key=process.env.GROQ_API_KEY?.trim();if(!key)throw new Error('Missing GROQ_API_KEY');
-    return transport(role,{model:config.model,reasoning_effort:'low',max_completion_tokens:650,response_format:{type:'json_object'},messages:[{role:'system',content:prompt+(role==='competitive'?' You also see the current pre-trade standings of this cohort. Try to outperform peers after costs, without increasing risk merely to improve rank. Absolute BTC growth remains the primary goal.':'')},{role:'user',content:JSON.stringify(data)}]},key);
+    return transport(role,{model:config.model,reasoning_effort:'low',max_completion_tokens:650,response_format:{type:'json_object'},messages:[{role:'system',content:prompt+(role==='competitive'?' You also see the current pre-trade standings of this cohort. Try to outperform peers after costs, without increasing risk merely to improve rank. Absolute BTC growth remains the primary goal.':'')+WIRE_GUIDE},{role:'user',content:JSON.stringify(packObservation(data))}]},key);
   };
 }
 export async function advanceCompetitive(previous:CompetitiveState|undefined,m:Markets,r:Rules,news:NewsContext,at:string,slot:number,request?:CompetitiveRequest,blocked=false):Promise<CompetitiveState>{
@@ -62,7 +63,7 @@ export async function advanceCompetitive(previous:CompetitiveState|undefined,m:M
   const initialBTCPrice=m.BTCUSDT.price;
   const q:CompetitiveState=previous?structuredClone(previous):{version:'competitive-v1',model:config.model,intervalHours:INTERVAL,startedAt:at,initialBTC:INITIAL_BTC,initialUSDT:initialBTCPrice*INITIAL_BTC,initialBTCPrice,lastSlot:slot,portfolios:record(()=>newPortfolio(initialBTCPrice)),history:[]};
   for(const n of competitiveNames)mark(q.portfolios[n],m);
-  const audit:Audit={calls:0,errors:[],requests:[],standings:standings(q.portfolios,m),facts:{}};
+  const audit:Audit={inputVersion:ROLE_INPUT_V2,calls:0,errors:[],requests:[],standings:standings(q.portfolios,m),facts:{}};
   const actual=request??requester(audit);
   let role:Agent='independent', independent=hold('Парный пропуск: ошибка запроса'),competitive=hold('Парный пропуск: ошибка запроса');
   try{

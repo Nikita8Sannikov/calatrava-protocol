@@ -5,7 +5,7 @@ import { getMarket, getRules } from './bybit.js';
 import { getKrakenSnapshot } from './kraken.js';
 import { decideMulti, parseProvider, modelFor } from './ai.js';
 import type { AIUsage, MultiDecision, NewsContext, Analytics } from './ai.js';
-import { COMPACT_INPUT } from './ai-compact.js';
+import { COMPACT_INPUT_V2 } from './groq-observation.js';
 import { tradeMemory } from './trade-memory.js';
 import { newsContext } from './tournament-news.js';
 import { symbols, names, newPortfolio, view, mark, equity, execute, INITIAL_BTC, FEE, SLIPPAGE, STAKE } from './tournament-core.js';
@@ -120,7 +120,7 @@ async function main() {
       value => ({ value }), error => ({ error }),
     ) : null;
     const agents = ['baseline', 'withNews'] as const;
-    const aiInput: Analytics = cloud ? COMPACT_INPUT : 'indicators-v1';
+    const aiInput: Analytics = cloud ? COMPACT_INPUT_V2 : 'indicators-v1';
     const aiUsage: Partial<Record<typeof agents[number], AIUsage>> = {};
     const responses = plan.main ? await Promise.allSettled(agents.map(n => {
       const p = current.portfolios[n];
