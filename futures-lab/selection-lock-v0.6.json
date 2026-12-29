@@ -1,0 +1,31 @@
+{
+  "version": "futures-selection-lock-v06",
+  "sourceReportVersion": "futures-statistical-v06",
+  "datasetSha256": "a8fc668e67be5323c9b679227f0c3afd6fffc08a7b6901e99b8a00074e2046f3",
+  "sourceReportCanonicalSha256": "fa78f3eb28d9bd11b1e1685e17bfb3e703c288ec2cc2a2df5bf4c52931de9de5",
+  "canonicalization": "Python json.dumps(sort_keys=True,separators=(comma,colon),allow_nan=False), UTF-8",
+  "historyEndExclusive": "2026-12-24T00:00:00Z",
+  "continuousConfigs": 452,
+  "retrospectivePasses": [],
+  "prospectiveApproved": [],
+  "status": "no_candidates_qualified",
+  "demoArena": "not_started_no_qualified_candidates",
+  "realTrading": "not_approved",
+  "screenFailureCounts": {
+    "continuous activity/profit/no liquidation/DD<=30%/20 fills": 397,
+    "active positive no liquidation in every reset period and case": 452,
+    "DSR>=0.95 both cases": 452,
+    "simultaneous block-bootstrap lower bound >0 vs references": 452
+  },
+  "limitations": [
+    "All history was used in research; no pristine holdout. No live approval.",
+    "Invalid zero-recovery or negative equity paths excluded in both scenarios and recorded; no eligibility.",
+    "v0.1 synthetic spot-derived funding baseline excluded from common actual-data panel. v0.2 daily replay optional.",
+    "DSR uses daily Sharpe and observed cross-trial variance; assumes independent observations and uses nominal trial count within capital/rules group, not all historical research. Serial dependence and correlated trials limit interpretation.",
+    "CSCV ranks flat paths at zero; distinct and active-only sensitivities reported. Active-only filtering uses full history; diagnostic, not prospective.",
+    "Walk-forward ranks saved continuous curves on past days and evaluates independent reset runs. Not executable switch portfolio, no combined equity claimed.",
+    "Bootstrap circular blocks of log returns; simultaneous bounds per group, case, block size and reference, not a global proof; nonstationary regimes and model selection remain.",
+    "Perpetual price benchmark ignores costs/funding, is a reference, not a spot backtest.",
+    "Historical exchange rules unverified; screening thresholds chosen after exploration."
+  ]
+}
