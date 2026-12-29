@@ -2,9 +2,6 @@ name: Calatrava Finalists
 
 on:
   workflow_dispatch:
-  schedule:
-    # Target one sample per quarter hour, offset from common on-the-hour load.
-    - cron: '7,22,37,52 * * * *'
 
 permissions:
   contents: write
