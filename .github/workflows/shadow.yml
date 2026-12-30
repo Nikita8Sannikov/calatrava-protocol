@@ -1,0 +1,70 @@
+name: Calatrava ETH Shadow
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: calatrava-eth-shadow
+  cancel-in-progress: false
+jobs:
+  observe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: shadow-data
+          path: .shadow-data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install 'numpy==2.2.6'
+      - name: Restore registered experiment (never register anew)
+        run: |
+          python - <<'PY'
+          import json, shutil, pathlib
+          p=pathlib.Path('.shadow-data'); root=pathlib.Path('backtests/futures-shadow-v10'); root.mkdir(parents=True,exist_ok=True)
+          h=pathlib.Path('backtests/bybit-multi-v07/ETHUSDT/bybit-linear-ethusdt.json'); h.parent.mkdir(parents=True,exist_ok=True)
+          s=json.loads((p/'state.json').read_text())
+          assert s['version']=='futures-shadow-v10' and s['realTrading'] is False and s['approved'] is False
+          shutil.copyfile(p/'history.json',h); shutil.copyfile(p/'state.json',root/'state.json')
+          if s.get('extensionFile'):
+              name=s['extensionFile']; assert pathlib.Path(name).name==name and name.startswith('extension-') and name.endswith('.json')
+              shutil.copyfile(p/name,root/name)
+          PY
+      - name: Check public API connectivity
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0,'futures-lab')
+          from download_bybit_history import request
+          r=request('/v5/market/instruments-info',symbol='ETHUSDT')
+          assert any(x.get('symbol')=='ETHUSDT' for x in r['list'])
+          PY
+      - name: Run frozen shadow observation
+        run: python futures-lab/shadow_arena.py
+      - name: Persist observation
+        run: |
+          python - <<'PY'
+          import json, shutil, pathlib
+          p=pathlib.Path('.shadow-data'); root=pathlib.Path('backtests/futures-shadow-v10')
+          old=json.loads((p/'state.json').read_text()); new=json.loads((root/'state.json').read_text())
+          for k in ('registeredAt','start','historyHash','codeHashes','systems','initialUSDT','riskPerN','maxUnits','mode','realTrading','approved'):
+              assert old[k]==new[k], k
+          assert new['observations'][:len(old['observations'])]==old['observations']
+          if new.get('extensionFile'):
+              name=new['extensionFile']; assert pathlib.Path(name).name==name and name.startswith('extension-') and name.endswith('.json')
+              shutil.copyfile(root/name,p/name)
+              for f in p.glob('extension-*.json'):
+                  if f.name!=name:f.unlink()
+          shutil.copyfile(root/'state.json',p/'state.json')
+          PY
+          cd .shadow-data
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then echo 'No new completed research day'; exit 0; fi
+          git commit -m 'data: ETH shadow observation'
+          git push origin HEAD:shadow-data
