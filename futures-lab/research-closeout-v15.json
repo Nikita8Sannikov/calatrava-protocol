@@ -1,0 +1,185 @@
+{
+  "version": "research-closeout-v15",
+  "asOf": "2026-12-30",
+  "status": "no_futures_strategy_qualified",
+  "prospectiveApproved": [],
+  "realTradingApproved": false,
+  "runCountsIncludingReplays": {
+    "v0.1": 1400,
+    "v0.2": 2100,
+    "v0.3": 720,
+    "v0.4": 1440,
+    "v0.5": 960,
+    "v0.6 replay": 280,
+    "v0.7": 4680,
+    "v0.8": 1960,
+    "v1.0": 480,
+    "v1.1": 2400,
+    "v1.2": 480,
+    "v1.5": 384
+  },
+  "totalRunsIncludingReplays": 17284,
+  "statisticalAuditConfigurationCounts": {
+    "v0.6": 452,
+    "v0.9": 664,
+    "v1.3": 48
+  },
+  "dated": {
+    "contracts": 269,
+    "summary": {
+      "2025-observed": {
+        "base": {
+          "runs": 48,
+          "active": 18,
+          "profitableActive": 4,
+          "liquidations": 0
+        },
+        "stress": {
+          "runs": 48,
+          "active": 18,
+          "profitableActive": 0,
+          "liquidations": 0
+        }
+      },
+      "2026-H1": {
+        "base": {
+          "runs": 48,
+          "active": 6,
+          "profitableActive": 0,
+          "liquidations": 0
+        },
+        "stress": {
+          "runs": 48,
+          "active": 6,
+          "profitableActive": 0,
+          "liquidations": 0
+        }
+      },
+      "2026-H2": {
+        "base": {
+          "runs": 48,
+          "active": 5,
+          "profitableActive": 0,
+          "liquidations": 0
+        },
+        "stress": {
+          "runs": 48,
+          "active": 5,
+          "profitableActive": 0,
+          "liquidations": 0
+        }
+      },
+      "continuous": {
+        "base": {
+          "runs": 48,
+          "active": 20,
+          "profitableActive": 4,
+          "liquidations": 0
+        },
+        "stress": {
+          "runs": 48,
+          "active": 20,
+          "profitableActive": 0,
+          "liquidations": 0
+        }
+      }
+    },
+    "formalStatisticalScreenPerformed": false,
+    "historicalRulesVerified": false
+  },
+  "reports": {
+    "futures-historical-v02": {
+      "uploadedBytesSHA256": "6b642364781dbb1b6ffb248895bc68057a49dc36bb0a757c7c5e41a507ef5529",
+      "historicalRulesVerified": false
+    },
+    "futures-carver-v03": {
+      "uploadedBytesSHA256": "dadb62490a8c7494e3051146a1754c0d9f9e3e6cd6b814b434a94ed172eca9fa",
+      "historicalRulesVerified": false
+    },
+    "futures-turtle-v04": {
+      "uploadedBytesSHA256": "0051de6d704c3c2e996f4c07ffebb826593d19c138169d80b850165598547e71",
+      "historicalRulesVerified": false
+    },
+    "futures-risk-v05": {
+      "uploadedBytesSHA256": "1dbc14e59828c8e8818a4ff4d78a03d2420a91e587f4bc258790fcb8b38363b1",
+      "historicalRulesVerified": false
+    },
+    "futures-statistical-v06": {
+      "uploadedBytesSHA256": "67e59d2cefaff84fc82ce8000e38c085fe751fae85767790d0b98793143ba27d",
+      "retrospectivePasses": [],
+      "prospectiveApproved": [],
+      "candidateCount": 452
+    },
+    "futures-multi-v07": {
+      "uploadedBytesSHA256": "1ae77bb20d16ce058f82bd1ffb1a024a540f43885141a28391d8a789c5c6f079",
+      "totalRuns": 4680,
+      "prospectiveApproved": []
+    },
+    "futures-portfolio-v08": {
+      "uploadedBytesSHA256": "179a6d9055e0587443c9e3982f685f160b20d27d15a217bc6469fb80b945218d",
+      "totalRuns": 1960,
+      "prospectiveApproved": []
+    },
+    "futures-multi-statistical-v09": {
+      "uploadedBytesSHA256": "acbaf6cba23b31290dd15e8e6295a4ec83611c0ca0ce59a976d0b28ca3c361b7",
+      "historicalRuns": 6640,
+      "configs": 664,
+      "retrospectivePasses": [],
+      "prospectiveApproved": [],
+      "candidateCount": 664
+    },
+    "futures-neutral-v10": {
+      "uploadedBytesSHA256": "eb142f437a88517e31b7e39cf570f2f6c1b2cd4f8301ebc13b216dbeb2226d6d",
+      "totalRuns": 480,
+      "historicalRulesVerified": false,
+      "approved": []
+    },
+    "futures-carry-sensitivity-v11": {
+      "uploadedBytesSHA256": "bd0726de893e4a24e592d26d54e72a9adf2fb992e8953fd5ae8fab06ab29131a",
+      "totalRuns": 2400,
+      "historicalRulesVerified": false,
+      "approved": []
+    },
+    "futures-pairs-v12": {
+      "uploadedBytesSHA256": "7e7cabc1ba10af0d4e7c34abe4c1460a1539f22f841fa3def414c54f7b0f4aac",
+      "totalRuns": 480,
+      "historicalRulesVerified": false,
+      "approved": []
+    },
+    "futures-pairs-audit-v13": {
+      "uploadedBytesSHA256": "4d8b8e35d6e360c1f3e0e531ff420e58726af2974f8928f5313648143be6961d",
+      "historicalRuns": 480,
+      "configs": 48,
+      "retrospectivePasses": [],
+      "prospectiveApproved": [],
+      "candidateCount": 48
+    },
+    "dated-data-audit-v14": {
+      "uploadedBytesSHA256": "fc312b189e2109bb2f3193435b5cd675824cbc3234cfe1ae38c9a1ee8e700989",
+      "historicalRulesVerified": false,
+      "approved": []
+    },
+    "dated-carry-v15": {
+      "uploadedBytesSHA256": "495b1c775d86ee5dce66c67a9c0351cce651164cd22dbe23c079745c7514cd5e",
+      "totalRuns": 384,
+      "historicalRulesVerified": false,
+      "approved": []
+    }
+  },
+  "shadow": {
+    "status": "registered_per_prior_user_log_not_reverified",
+    "systems": [
+      "s1-filtered",
+      "s1-unfiltered"
+    ],
+    "asset": "ETHUSDT",
+    "riskPerN": 0.02,
+    "maxUnits": 1,
+    "initialUSDTPerCase": 50,
+    "startUTC": "2026-12-31T00:00:00Z",
+    "realOrders": false,
+    "automaticSchedulerVerified": false
+  },
+  "spot": "separate experiment; live operational state not verified in this closeout",
+  "scope": "Retrospective research closeout, not an executable trading permission gate. No new backtests or live changes."
+}
