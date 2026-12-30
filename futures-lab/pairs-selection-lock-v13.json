@@ -1,0 +1,241 @@
+{
+  "version": "pairs-research-closeout-v13",
+  "auditFile": "backtests/futures-pairs-audit-v13.json",
+  "uploadedAuditSHA256": "4d8b8e35d6e360c1f3e0e531ff420e58726af2974f8928f5313648143be6961d",
+  "sourceSHA256": "ec27ec8297cf50911dc31535b1bcb221d0a406bbbe2091fdde94002c8051326e",
+  "summarySHA256": "7e7cabc1ba10af0d4e7c34abe4c1460a1539f22f841fa3def414c54f7b0f4aac",
+  "inputHashes": {
+    "BTCUSDT": "a8fc668e67be5323c9b679227f0c3afd6fffc08a7b6901e99b8a00074e2046f3",
+    "ETHUSDT": "771077eb2712df05e45e084822bbf9d7b27ec3ce2f63cb25ecbb6332b7c6788c",
+    "SOLUSDT": "805e0071b4a4409aff87c2d7250c80ba7e3eee7f1ef867e7d18c594210d5d488"
+  },
+  "configs": 48,
+  "historicalRuns": 480,
+  "failureCounts": {
+    "primary": 40,
+    "allPeriods": 48,
+    "dsr": 48,
+    "bootstrap": 48
+  },
+  "retrospectivePasses": [],
+  "prospectiveApproved": [],
+  "decision": "No candidate passed. No real or demo trading approval. Preserve experiment; no parameter retuning on same data.",
+  "bestWorstDSRDiagnostic": {
+    "config": [
+      [
+        "ETHUSDT",
+        "SOLUSDT"
+      ],
+      50.0,
+      90,
+      2.5,
+      0.75
+    ],
+    "cases": {
+      "base": {
+        "pair": [
+          "ETHUSDT",
+          "SOLUSDT"
+        ],
+        "period": "continuous",
+        "initialUSDT": 50.0,
+        "window": 90,
+        "entryZ": 2.5,
+        "gross": 0.75,
+        "case": "base",
+        "finalUSDT": 58.26046581842907,
+        "returnPct": 16.520931636858126,
+        "maxDrawdownPct": 3.572260494232371,
+        "opens": 3,
+        "closes": 2,
+        "stopExits": 0,
+        "skippedEntries": 32,
+        "liquidations": 0,
+        "fills": 10,
+        "feesPaid": 0.09401473600750002,
+        "slippageUSDT": 0.08546944999999184,
+        "fundingNetPaid": 0.06518084001600001,
+        "maxEntryImbalancePct": 13.323906625982996,
+        "heldBars": 4320,
+        "endSides": {
+          "ETHUSDT": -1,
+          "SOLUSDT": 1
+        },
+        "dsr": 0.9347944878045592,
+        "bootstrap": [
+          {
+            "blockDays": 10,
+            "annualLogExcessPct": 5.1294825990104185,
+            "pointwise95Pct": [
+              0.5199540247047737,
+              11.828229586853402
+            ],
+            "simultaneousLower95Pct": -15.859408688837236
+          },
+          {
+            "blockDays": 20,
+            "annualLogExcessPct": 5.1294825990104185,
+            "pointwise95Pct": [
+              0.20174420108669913,
+              12.89002673990723
+            ],
+            "simultaneousLower95Pct": -14.944999637780926
+          },
+          {
+            "blockDays": 60,
+            "annualLogExcessPct": 5.1294825990104185,
+            "pointwise95Pct": [
+              0.0,
+              12.621800061592486
+            ],
+            "simultaneousLower95Pct": -14.618136541511731
+          }
+        ]
+      },
+      "stress": {
+        "pair": [
+          "ETHUSDT",
+          "SOLUSDT"
+        ],
+        "period": "continuous",
+        "initialUSDT": 50.0,
+        "window": 90,
+        "entryZ": 2.5,
+        "gross": 0.75,
+        "case": "stress",
+        "finalUSDT": 57.05623669065404,
+        "returnPct": 14.112473381308078,
+        "maxDrawdownPct": 3.6216149489874727,
+        "opens": 3,
+        "closes": 2,
+        "stopExits": 0,
+        "skippedEntries": 32,
+        "liquidations": 0,
+        "fills": 10,
+        "feesPaid": 0.18802283604500003,
+        "slippageUSDT": 0.25640834999999484,
+        "fundingNetPaid": 0.9532871200160005,
+        "maxEntryImbalancePct": 13.323906625982996,
+        "heldBars": 4320,
+        "endSides": {
+          "ETHUSDT": -1,
+          "SOLUSDT": 1
+        },
+        "dsr": 0.8477560541942297,
+        "bootstrap": [
+          {
+            "blockDays": 10,
+            "annualLogExcessPct": 4.428791396335755,
+            "pointwise95Pct": [
+              0.07096112827466816,
+              10.777117431403205
+            ],
+            "simultaneousLower95Pct": -16.5600998915119
+          },
+          {
+            "blockDays": 20,
+            "annualLogExcessPct": 4.428791396335755,
+            "pointwise95Pct": [
+              -0.011806707126468538,
+              11.647264830320909
+            ],
+            "simultaneousLower95Pct": -15.64569084045559
+          },
+          {
+            "blockDays": 60,
+            "annualLogExcessPct": 4.428791396335755,
+            "pointwise95Pct": [
+              0.0,
+              11.314390707717394
+            ],
+            "simultaneousLower95Pct": -15.318827744186395
+          }
+        ]
+      }
+    },
+    "resetPeriods": {
+      "2024": {
+        "base": {
+          "returnPct": 0.0,
+          "opens": 0,
+          "fills": 0,
+          "liquidations": 0,
+          "maxDrawdownPct": 0.0
+        },
+        "stress": {
+          "returnPct": 0.0,
+          "opens": 0,
+          "fills": 0,
+          "liquidations": 0,
+          "maxDrawdownPct": 0.0
+        }
+      },
+      "2025": {
+        "base": {
+          "returnPct": 11.51547457733102,
+          "opens": 1,
+          "fills": 4,
+          "liquidations": 0,
+          "maxDrawdownPct": 3.572260494232371
+        },
+        "stress": {
+          "returnPct": 10.443348266606023,
+          "opens": 1,
+          "fills": 4,
+          "liquidations": 0,
+          "maxDrawdownPct": 3.6042212595428946
+        }
+      },
+      "2026-H1": {
+        "base": {
+          "returnPct": -0.9568231454819665,
+          "opens": 1,
+          "fills": 2,
+          "liquidations": 0,
+          "maxDrawdownPct": 1.7753458826124557
+        },
+        "stress": {
+          "returnPct": -1.278224359381963,
+          "opens": 1,
+          "fills": 2,
+          "liquidations": 0,
+          "maxDrawdownPct": 1.8538494966473418
+        }
+      },
+      "2026-H2": {
+        "base": {
+          "returnPct": 5.833752613779097,
+          "opens": 2,
+          "fills": 6,
+          "liquidations": 0,
+          "maxDrawdownPct": 2.317037075940398
+        },
+        "stress": {
+          "returnPct": 4.642281302854023,
+          "opens": 2,
+          "fills": 6,
+          "liquidations": 0,
+          "maxDrawdownPct": 2.5404325601060096
+        }
+      }
+    },
+    "failures": [
+      "primary",
+      "allPeriods",
+      "dsr",
+      "bootstrap"
+    ],
+    "passesRetrospective": false,
+    "stressBetter": false,
+    "differentOpenCounts": false
+  },
+  "limitations": [
+    "Previously inspected data; no pristine holdout.",
+    "Cash comparator only: directional hold is not a market-neutral benchmark; cash yield ignored.",
+    "DSR counts 48 nominal trials per capital, not all project trials; independence assumption.",
+    "Bootstrap uses joint case/config columns per capital and block length, not all past research; nonstationarity remains.",
+    "Walk-forward uses reset runs, not a switching strategy.",
+    "Open counts establish path differences but do not identify exact causal execution changes; no trade-level replay.",
+    "No cointegration test or historical exchange rule verification."
+  ]
+}
